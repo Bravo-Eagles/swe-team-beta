@@ -19,7 +19,7 @@ user = require_login()
 account_id = user["id"]
 role = get_user_role(account_id)
 conn = get_connection()
-admin_status: bool = True if conn.execute("SELECT * FROM admin WHERE id = ?", (account_id,)) else False
+admin_status: bool = conn.execute("SELECT * FROM admin WHERE id = ?", (account_id,)).fetchone() is not None
 sidebar()
 
 # Page title
