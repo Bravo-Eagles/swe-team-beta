@@ -24,7 +24,10 @@ def sidebar():
             "pages/exit_slip.py",
             label="Exit Slip"
         )
-
+        st.sidebar.page_link(
+            "pages/graphs.py",
+            label="My Attendance"
+        )
     elif role == "TEACHER":
         st.sidebar.page_link(
             "pages/prof_classes.py",
@@ -41,6 +44,10 @@ def sidebar():
         st.sidebar.page_link(
             'pages/data_editor.py', 
             label='Data Editor'
+        )
+        st.sidebar.page_link(
+            "pages/graphs.py",
+            label="Attendance Analytics"
         )
 
     else:

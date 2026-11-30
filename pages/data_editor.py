@@ -1,15 +1,15 @@
 
-from datetime import date, datetime, time
-
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 import streamlit as st
 
 from api import attendance_api
 from src.sidebar import sidebar
 from src.style import setup_page
-
+CLASS_TIMEZONE = ZoneInfo("America/New_York")
 setup_page("Data Editor", layout="wide", gradient=False)
 
-# --------------------------------------------------
+# --------------------------------------------------S
 # HELPER FUNCTIONS
 # --------------------------------------------------
 
@@ -58,8 +58,8 @@ def _meeting_status(session, now: datetime) -> tuple[str, int]:
             session_date,
             time.fromisoformat(session["end_time"]),
         )
-
-        if now <= end:
+# Keep the meeting ongoing until the attendance grace period ends.
+        if now < end + timedelta (minutes = 15):
             return "In progress", 1
 
         return "Past", 2
@@ -154,6 +154,174 @@ def _time_selectors(prefix: str, default: time) -> time:
 
     return _to_24_hour(hour, minute, selected_period)
 
+# --------------------------------------------------
+# CLICKABLE MEETING CARD
+# --------------------------------------------------
+
+def _render_meeting_card(session, now, selection_key):
+    """Display a meeting card that can be selected or unselected."""
+
+    session_id = session["id"]
+    meeting_date = date.fromisoformat(session["date"])
+    status, _ = _meeting_status(session, now)
+
+    status_labels = {
+        "Upcoming": "Upcoming",
+        "In progress": "Ongoing",
+        "Past": "Completed",
+        "Started (end unknown)": "End time missing"
+    }
+
+    status_colors = {
+        "Upcoming": "#88620B",
+        "In progress": "#217644",
+        "Past": "#596B80",
+        "Started (end unknown)": "#88620B"
+    }
+
+    is_selected = (
+        st.session_state[selection_key] == session_id
+    )
+
+    card_key = f"meeting_card_{session_id}"
+
+    meeting_card(
+        key=card_key,
+        data={
+            "month": meeting_date.strftime("%b").upper(),
+            "day": meeting_date.day,
+            "weekday": meeting_date.strftime("%A, %Y"),
+            "time": (
+                f"{_format_time(session['start_time'])} – "
+                f"{_format_time(session['end_time'])}"
+            ),
+            "status": status_labels[status],
+            "status_color": status_colors[status],
+            "selected": is_selected
+        },
+        on_clicked_change=lambda: toggle_meeting(session_id)
+    )
+
+
+# Register the interactive HTML card.
+meeting_card = st.components.v2.component(
+    "attendance_meeting_card",
+
+    html="""
+        <button class="meeting-card" type="button">
+            <span class="date-box">
+                <span class="month"></span>
+                <span class="day"></span>
+            </span>
+
+            <span class="meeting-details">
+                <strong class="weekday"></strong>
+                <span class="meeting-time"></span>
+            </span>
+
+            <span class="meeting-status"></span>
+        </button>
+    """,
+
+    css="""
+        .meeting-card {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            width: 100%;
+            background: #FFFFFF;
+            border: 2px solid #E0E5EB;
+            border-radius: 10px;
+            padding: 12px;
+            cursor: pointer;
+            text-align: left;
+            font-family: inherit;
+        }
+
+        .meeting-card:hover {
+            background: #FAF3DC;
+            border-color: #E8AD00;
+        }
+
+        .meeting-card.selected {
+            background: #FFF2C5;
+            border-color: #E8AD00;
+        }
+
+        .date-box {
+            display: flex;
+            flex-direction: column;
+            background: #F3E7BA;
+            color: #17365D;
+            min-width: 62px;
+            text-align: center;
+            border-radius: 8px;
+            padding: 8px;
+        }
+
+        .month {
+            font-size: 12px;
+        }
+
+        .day {
+            font-size: 25px;
+            font-weight: bold;
+        }
+
+        .meeting-details {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            color: #17365D;
+        }
+
+        .meeting-time {
+            color: #596B80;
+            font-size: 14px;
+            margin-top: 4px;
+        }
+
+        .meeting-status {
+            font-size: 13px;
+            font-weight: bold;
+        }
+    """,
+
+    js="""
+        export default function(component) {
+            const {
+                data,
+                parentElement,
+                setTriggerValue
+            } = component;
+
+            const card = parentElement.querySelector(
+                ".meeting-card"
+            );
+
+            // Populate the card using information from Python.
+            card.querySelector(".month").textContent = data.month;
+            card.querySelector(".day").textContent = data.day;
+            card.querySelector(".weekday").textContent = data.weekday;
+            card.querySelector(".meeting-time").textContent = data.time;
+
+            const status = card.querySelector(".meeting-status");
+
+            status.textContent = data.status;
+            status.style.color = data.status_color;
+
+            // Highlight the selected meeting.
+            card.classList.toggle("selected", data.selected);
+            card.setAttribute("aria-pressed", String(data.selected));
+
+            // Notify Python whenever the card is clicked.
+            card.onclick = () => {
+                setTriggerValue("clicked", true);
+            };
+        }
+    """
+)
+
 
 # --------------------------------------------------
 # PAGE
@@ -203,8 +371,8 @@ with st.expander("Add a class meeting"):
 
         meeting_date = st.date_input(
             "Date",
-            value=date.today(),
-            min_value=date.today(),
+            value=datetime.now(CLASS_TIMEZONE).date(),
+            min_value=datetime.now(CLASS_TIMEZONE).date(),
         )
 
         st.write("**Start time**")
@@ -252,7 +420,6 @@ sessions = attendance_api.list_scheduled_sessions(teaching_id)
 if not sessions:
     st.info(
         "This class has no scheduled meetings yet. "
-        "Add one above to enter attendance."
     )
     st.stop()
 
@@ -261,74 +428,97 @@ sessions_by_id = {
     for session in sessions
 }
 
-now = datetime.now()
-meeting_rows = []
+now = datetime.now(CLASS_TIMEZONE).replace(tzinfo=None)
+# Remember the selected meeting for the current class.
+selection_key = f"selected_meeting_{teaching_id}"
+
+if selection_key not in st.session_state:
+    st.session_state[selection_key] = None
+
+# Clear the selection if the meeting no longer exists.
+if st.session_state[selection_key] not in sessions_by_id:
+    st.session_state[selection_key] = None
+
+
+def toggle_meeting(session_id):
+    """Select a meeting or unselect it if already selected."""
+
+    if st.session_state[selection_key] == session_id:
+        st.session_state[selection_key] = None
+    else:
+        st.session_state[selection_key] = session_id
+# Group meetings by status for the schedule display.
+# Meetings with missing end times are displayed separately.
+upcoming = []
+ongoing = []
+completed = []
+incomplete = []
 
 for session in sessions:
-    status, priority = _meeting_status(session, now)
+    status, _ = _meeting_status(session, now)
 
-    meeting_rows.append(
-        {
-            "id": session["id"],
-            "Date": session["date"],
-            "Start Time": _format_time(session["start_time"]),
-            "End Time": _format_time(session["end_time"]),
-            "Status": status,
-            "_priority": priority,
-        }
-    )
-
-
-def _meeting_sort_key(row):
-    meeting_date = date.fromisoformat(row["Date"])
-
-    if row["_priority"] == 0:
-        return (0, meeting_date.toordinal())
-
-    if row["_priority"] == 1:
-        return (1, meeting_date.toordinal())
-
-    return (2, -meeting_date.toordinal())
-
-
-meeting_rows.sort(key=_meeting_sort_key)
-
-st.subheader("Class Meeting Records")
-
-st.caption(
-    "Select a meeting to view its attendance records."
+    if status == "Upcoming":
+        upcoming.append(session)
+    elif status == "In progress":
+        ongoing.append(session)
+    elif status == "Past":
+        completed.append(session)
+    else:
+        incomplete.append(session)
+# Display upcoming meetings earliest first
+# and completed meetings most recent first.
+upcoming.sort(key=lambda s: (s["date"], s["start_time"]))
+ongoing.sort(key=lambda s: (s["date"], s["start_time"]))
+completed.sort(
+    key=lambda s: (s["date"], s["start_time"]),
+    reverse=True
 )
 
-selection = st.dataframe(
-    [
-        {
-            "Date": row["Date"],
-            "Start Time": row["Start Time"],
-            "End Time": row["End Time"],
-            "Status": row["Status"],
-        }
-        for row in meeting_rows
-    ],
-    hide_index=True,
-    width="stretch",
-    on_select="rerun",
-    selection_mode="single-row",
-    key=f"meeting_table_{teaching_id}",
-)
+with st.container(border=True):
+# Schedule heading
+    st.html("""
+    <div style="
+        background-color: #17365D;
+        padding: 18px 22px;
+        border-radius: 12px;
+        color: #F4CF65;
+        font-size: 26px;
+        font-weight: 600;
+    ">
+        All assigned class meetings
+    </div>
+    """)
 
-selected_indices = selection.selection.rows
+    col1, col2, col3 = st.columns(3)
 
-if not selected_indices:
-    st.info(
-        "Select a class meeting above to view its attendance."
-    )
+    col1.metric("Upcoming", len(upcoming))
+    col2.metric("Ongoing", len(ongoing))
+    col3.metric("Completed", len(completed))
+
+    st.caption("Click a meeting to select or unselect it.")
+
+    # Scrollable calendar-style meeting list.
+    with st.container(height=380, border=True):
+
+        for session in upcoming + ongoing + completed + incomplete:
+            _render_meeting_card(
+                session,
+                now,
+                selection_key
+            )
+# Display details only when a meeting is selected.
+scheduled_id = st.session_state[selection_key]
+
+if scheduled_id is None:
     st.stop()
 
-selected_row = meeting_rows[selected_indices[0]]
-
-scheduled_id = selected_row["id"]
 selected_session = sessions_by_id[scheduled_id]
-meeting_status = selected_row["Status"]
+
+meeting_status, _ = _meeting_status(
+    selected_session,
+    now
+)
+
 
 
 # --------------------------------------------------
@@ -346,7 +536,7 @@ if meeting_status == "Upcoming":
                 value=date.fromisoformat(
                     selected_session["date"]
                 ),
-                min_value=date.today(),
+                min_value=datetime.now(CLASS_TIMEZONE).date(),
             )
 
             st.write("**Meeting Start Time**")
@@ -411,14 +601,17 @@ elif meeting_status == "In progress":
         "This meeting is currently in progress. "
         "Its date and time cannot be changed."
     )
-
+# Only completed meetings can have their attendance edited.
+# This prevents changes while students can still check in.
+if meeting_status != "Past":
+    st.stop()
 # No blue message for past meetings.
 
 
 # --------------------------------------------------
 # STUDENT ATTENDANCE EDITOR
 # --------------------------------------------------
-
+attendance_api.finalize_meeting_attendance(scheduled_id)
 students = attendance_api.list_students_for_session(
     teaching_id,
     scheduled_id,
@@ -445,42 +638,110 @@ state_key = _initialize_attendance_state(
 )
 
 attendance_data = st.session_state[state_key]
+# Refresh unrecorded attendance from the database.
+for student in students:
+    student_id = student["student_id"]
+    student_data = attendance_data[student_id]
 
+    if student_data["status"] in (None, "Not recorded"):
+        if student["attendance_status"] in ("Present", "Absent"):
+            student_data["status"] = student["attendance_status"]
+
+            widget_key = f"status_{scheduled_id}_{student_id}"
+            st.session_state[widget_key] = student["attendance_status"]
 meeting_date = date.fromisoformat(
     selected_session["date"]
 )
 
-for student in students:
+# Search for students by first or last name.
+search = st.text_input(
+    "Search for a student",
+    placeholder="Enter student name...",
+    key=f"student_search_{scheduled_id}",
+).strip().lower()
 
-    student_id = student["student_id"]
-    student_data = attendance_data[student_id]
-
-    student_name = (
-        f"{student['first_name']} "
-        f"{student['last_name']}"
+# Preserve attendance changes when filtering students.
+def update_student_status(student_id, widget_key):
+    attendance_data[student_id]["status"] = (
+        st.session_state[widget_key]
     )
 
-    with st.container(border=True):
 
-        st.markdown(f"**{student_name}**")
+def render_student_records(student_list):
+    """Display editable attendance records."""
 
-        attendance_options = ["Present", "Absent"]
-        current_status = student_data["status"]
+    with st.container(height=400, border=True):
 
-        student_data["status"] = st.selectbox(
-            "Student Attendance",
-            label_visibility="collapsed",
-            options=attendance_options,
-            index=(
-                attendance_options.index(current_status)
-                if current_status in attendance_options
-                else None
-            ),
-            placeholder="Not recorded",
-            key=f"status_{scheduled_id}_{student_id}",
+        for student in student_list:
+            student_id = student["student_id"]
+            student_data = attendance_data[student_id]
+
+            student_name = (
+                f"{student['first_name']} "
+                f"{student['last_name']}"
+            )
+
+            with st.container(border=True):
+
+                name_col, status_col = st.columns(
+                    [3, 1],
+                    vertical_alignment="center"
+                )
+
+                with name_col:
+                    st.markdown(f"**{student_name}**")
+
+                with status_col:
+                    attendance_options = ["Present", "Absent"]
+                    current_status = student_data["status"]
+
+                    widget_key = (
+                        f"status_{scheduled_id}_{student_id}"
+                    )
+
+                    st.selectbox(
+                        "Student Attendance",
+                        label_visibility="collapsed",
+                        options=attendance_options,
+                        index=(
+                            attendance_options.index(current_status)
+                            if current_status in attendance_options
+                            else None
+                        ),
+                        placeholder="Not recorded",
+                        key=widget_key,
+                        on_change=update_student_status,
+                        args=(student_id, widget_key),
+                    )
+
+
+# Display matching students when searching.
+if search:
+    matching_students = [
+        student for student in students
+        if search in (
+            f"{student['first_name']} "
+            f"{student['last_name']}"
+        ).lower()
+    ]
+
+    if matching_students:
+        st.caption(
+            f"{len(matching_students)} matching student(s)"
         )
 
+        render_student_records(matching_students)
 
+    else:
+        st.info("No matching students found.")
+
+# Otherwise, display the collapsible full student list.
+else:
+    with st.expander(
+        f"All Student Attendance Records ({len(students)})",
+        expanded=False,
+    ):
+        render_student_records(students)
 # --------------------------------------------------
 # SAVE ATTENDANCE
 # --------------------------------------------------
@@ -503,7 +764,9 @@ if st.button(
 
         student_id = student["student_id"]
         student_data = attendance_data[student_id]
-
+        # Skip students whose attendance has not changed.
+        if student_data["status"] == student["attendance_status"]:
+            continue
         check_in_datetime = datetime.combine(
             student_data["date"],
             student_data["time"],
