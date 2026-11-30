@@ -11,7 +11,7 @@ from src.sidebar import sidebar
 from datetime import date, datetime, time, timedelta
 from api.attendance_api import finalize_meeting_attendance
 
-
+CLASS_TIMEZONE = ZoneInfo("America/New_York")
 # Page configuration
 st.set_page_config(
     page_title="Attendance Graphs",
