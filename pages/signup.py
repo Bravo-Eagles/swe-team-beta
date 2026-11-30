@@ -58,15 +58,19 @@ with center:
     brand_header("Create your account")
 
     with streamlit.form("signup_form", border=False):
+        first_name = streamlit.text_input(label="First name")
+        last_name = streamlit.text_input(label="Last name")
         user_email = streamlit.text_input(label="Email")
         reg_password = streamlit.text_input(label="Password", type="password")
         conf_password = streamlit.text_input(label="Confirm Password", type="password")
         submitted = streamlit.form_submit_button("Register", type="primary")
 
     if submitted:
-        if reg_password != conf_password:
+        if not first_name.strip() or not last_name.strip():
+            streamlit.error("Please enter your first and last name.")
+        elif reg_password != conf_password:
             streamlit.error("Passwords do not match.")
-        elif signup_user_account(user_email, reg_password):
+        elif signup_user_account(user_email, reg_password, first_name, last_name):
             streamlit.success("Account created. You can log in now.")
         else:
             streamlit.error("That email is already registered.")
