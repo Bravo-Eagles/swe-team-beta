@@ -5,6 +5,7 @@ from src.passwords import require_role
 from src.style import setup_page
 from src.passwords import require_login
 from api.checkin_api import get_checkin_details, submit_checkin
+from api.exit_slip_api import get_meeting_question
 from src.style import setup_page
 
 from src.passwords import current_user
@@ -109,10 +110,7 @@ with st.container(border=True, key="card_checkin_details"):
     c3.caption("Start time")
     c3.write(details["start_time"])
 
-question = (
-    "What is one thing you learned today, "
-    "and what is one question you still have?"
-)
+question = get_meeting_question(scheduled_id)
 
 st.subheader("Exit Slip")
 st.info(question)
