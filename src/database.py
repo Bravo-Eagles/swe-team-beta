@@ -41,6 +41,9 @@ def init_db():
                     ADD COLUMN is_cancelled BOOLEAN NOT NULL DEFAULT 0
                 """)
 
+            if "question" not in scheduled_columns:
+                conn.execute("ALTER TABLE scheduled ADD COLUMN question TEXT")
+
         # Remove the old unrestricted unique index.
         existing_index = conn.execute("""
             SELECT sql FROM sqlite_master
