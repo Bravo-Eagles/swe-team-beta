@@ -1,4 +1,5 @@
 import streamlit, pandas
+import re
 from datetime import time, datetime, timedelta, date
 from api import attendance_api
 from src.passwords import require_login
@@ -150,7 +151,6 @@ def parse_import_date(value, date_format):
     if isinstance(value, date):
         return value.isoformat()
 
-    import re
 
     pattern = str(date_format).strip().upper()
 
