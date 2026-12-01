@@ -4,7 +4,7 @@ import streamlit as st
 from datetime import datetime
 from src.passwords import require_role
 from src.sidebar import sidebar
-from api.exit_slip_api import QUESTION, list_student_meetings, submit_exit_slip
+from api.exit_slip_api import get_meeting_question, list_student_meetings, submit_exit_slip
 from src.style import setup_page
 
 # Require student permissions
@@ -34,7 +34,7 @@ def meeting_label(meeting_id):
 
 selected_meeting = st.selectbox("Class meeting", list(meetings), format_func=meeting_label)
 st.subheader("Class Question")
-st.info(QUESTION)
+st.info(get_meeting_question(selected_meeting))
 st.caption("Submitting again replaces your response for this meeting.")
 
 with st.form(f"exit_slip_form_{selected_meeting}", clear_on_submit=True):

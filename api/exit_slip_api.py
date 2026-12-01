@@ -6,7 +6,46 @@ from datetime import datetime, timezone
 from src import database as db
 
 
-QUESTION = "What is one thing you learned today, and what is one question you still have?"
+# Asked when the teacher hasn't set a question for the meeting.
+DEFAULT_QUESTION = "What is one thing you learned today, and what is one question you still have?"
+MAX_QUESTION_LENGTH = 500
+
+
+def get_meeting_question(scheduled_id):
+    """Return the exit slip question for a class meeting.
+
+    That's the question the teacher set for the meeting, or DEFAULT_QUESTION
+    if they haven't set one.
+    """
+    with closing(db.get_connection()) as conn:
+        row = conn.execute(
+            "SELECT question FROM scheduled WHERE id = ?", (scheduled_id,)
+        ).fetchone()
+    if row and row["question"]:
+        return row["question"]
+    return DEFAULT_QUESTION
+
+
+def set_meeting_question(account_id, scheduled_id, question):
+    """Set the exit slip question for a class meeting.
+
+    Only the meeting's teacher can change it. An empty question goes back
+    to DEFAULT_QUESTION.
+    """
+    question = question.strip()
+    if len(question) > MAX_QUESTION_LENGTH:
+        raise ValueError(f"Please keep the question under {MAX_QUESTION_LENGTH} characters.")
+    with closing(db.get_connection()) as conn, conn:
+        updated = conn.execute(
+            """UPDATE scheduled SET question = ?
+               WHERE id = ? AND teaching_id IN (
+                   SELECT t.id FROM teaching t
+                   JOIN teacher te ON te.id = t.teacher_id
+                   WHERE te.account_id = ?)""",
+            (question or None, scheduled_id, account_id),
+        ).rowcount
+    if updated == 0:
+        raise ValueError("You do not teach this class meeting.")
 
 
 def list_student_meetings(account_id):
@@ -28,6 +67,7 @@ def submit_exit_slip(account_id, scheduled_id, answer):
     answer = answer.strip()
     if not answer:
         raise ValueError("Please enter a response.")
+    question = get_meeting_question(scheduled_id)
     with closing(db.get_connection()) as conn, conn:
         student = conn.execute(
             """SELECT s.id FROM student s
@@ -45,7 +85,7 @@ def submit_exit_slip(account_id, scheduled_id, answer):
                ON CONFLICT (scheduled_id, student_id) DO UPDATE SET
                    question = excluded.question, answer = excluded.answer,
                    submitted_at = excluded.submitted_at""",
-            (scheduled_id, student["id"], QUESTION, answer,
+            (scheduled_id, student["id"], question, answer,
              datetime.now(timezone.utc).isoformat()),
         )
 
