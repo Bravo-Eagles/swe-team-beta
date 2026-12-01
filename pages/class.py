@@ -5,7 +5,13 @@ from api.courses import get_class_roster, get_teacher_id, get_teaching_section, 
 from api.attendance_api import create_scheduled_session, list_scheduled_sessions, list_students_for_session
 from datetime import date, time
 from src.sidebar import sidebar
-from api.exit_slip_api import list_teacher_responses
+from api.exit_slip_api import (
+    DEFAULT_QUESTION,
+    MAX_QUESTION_LENGTH,
+    get_meeting_question,
+    list_teacher_responses,
+    set_meeting_question,
+)
 from src.ai_summary import summarize_responses
 from requests import RequestException
 from src.style import setup_page
@@ -103,7 +109,26 @@ with st.expander("Scheduled Sessions"):
                 ],
                 hide_index=True,
             )
-
+        st.subheader("Exit Slip Question")
+        current_question = get_meeting_question(selected_session)
+        with st.form(f"question_form_{selected_session}"):
+            new_question = st.text_input(
+                "Question students answer when they check in",
+                value="" if current_question == DEFAULT_QUESTION else current_question,
+                placeholder=DEFAULT_QUESTION,
+                max_chars=MAX_QUESTION_LENGTH,
+                key=f"question_input_{selected_session}",
+            )
+            st.caption("Leave it empty to use the default question.")
+            save_question = st.form_submit_button("Save question")
+        if save_question:
+            try:
+                set_meeting_question(user["id"], selected_session, new_question)
+            except ValueError as e:
+                st.error(str(e))
+            else:
+                st.success("Question saved. Students will see it when they check in.")
+                
         st.subheader("Exit Slip Responses")
         responses = list_teacher_responses(user["id"], selected_session)
         st.write(f"Total submissions: {len(responses)}")
