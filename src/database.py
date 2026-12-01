@@ -1,10 +1,13 @@
+import os
 import sqlite3
 from pathlib import Path
 
 # database.py lives in src/, so go up one level to reach the
 # project root, where schema.sql and attendance.db live.
 BASE_DIR = Path(__file__).parent.parent
-DB_PATH = BASE_DIR / "attendance.db"
+# Which database file to use. Defaults to attendance.db; set ATTENDANCE_DB
+# (e.g. ATTENDANCE_DB=demo.db) to use a separate file, such as for class demos.
+DB_PATH = BASE_DIR / os.environ.get("ATTENDANCE_DB", "attendance.db")
 SCHEMA_PATH = BASE_DIR / "schema.sql"
 
 
