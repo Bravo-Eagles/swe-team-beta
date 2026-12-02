@@ -1,5 +1,4 @@
-import streamlit, pandas
-import re
+﻿import streamlit, pandas
 from datetime import time, datetime, timedelta, date
 from api import attendance_api
 from src.passwords import require_login
@@ -44,14 +43,17 @@ if "import_bitwiseFlag" not in streamlit.session_state:
     streamlit.session_state.import_absentString = pandas.DataFrame() # Character(s) that marks student as absent
     streamlit.session_state.import_dateRange = pandas.DataFrame() # Stores the cell range that contains dates
     streamlit.session_state.import_nameRange = pandas.DataFrame() # Stores the cell range that contains names
+    streamlit.session_state.import_startTimeRange = pandas.DataFrame()
+    streamlit.session_state.import_endTimeRange = pandas.DataFrame()
     streamlit.session_state.import_selectionData = pandas.DataFrame() # A tmp holder for dataframe selection
     streamlit.session_state.import_nameFormatOrder = [] # Holds format of names
     streamlit.session_state.import_dateFormatOrder = [] # Holds format of names
     streamlit.session_state.import_formatSkipper = ""
     streamlit.session_state.import_classId = 0
     streamlit.session_state.import_bitwiseFlag = 0
-    streamlit.session_state.import_start_time = time(9, 0)
-    streamlit.session_state.import_end_time = time(10, 0)
+    streamlit.session_state.import_start_time = time(1, 0)
+    streamlit.session_state.import_end_time = time(1, 0)
+    streamlit.session_state.import_default_meetings = {}
     streamlit.session_state.import_time_mode = "Use times from spreadsheet"
     streamlit.session_state.import_time_overrides = {}
     streamlit.session_state.import_date_format = "MM-DD-YYYY"
@@ -89,7 +91,8 @@ nameFormatOrder = streamlit.session_state.import_nameFormatOrder
 dateFormatOrder = streamlit.session_state.import_dateFormatOrder
 formatSkipper = streamlit.session_state.import_formatSkipper
 classId = streamlit.session_state.import_classId
-
+startTimeRange: pandas.DataFrame = streamlit.session_state.import_startTimeRange
+endTimeRange: pandas.DataFrame = streamlit.session_state.import_endTimeRange
 
 ### Helper functions
 def _format_time(value):
@@ -157,23 +160,34 @@ def parse_import_date(value, date_format):
     if not pattern:
         raise ValueError("Enter a date format, such as MM-DD-YYYY.")
 
-    parts = [
-        part for part in re.split(r"(YYYY|MM|DD)", pattern)
-        if part
-    ]
+    parts = []
+    current_part = ""
+
+    for char in pattern:
+        if current_part and char != current_part[-1]:
+            parts.append(current_part)
+            current_part = ""
+
+        current_part += char
+
+    if current_part:
+        parts.append(current_part)
 
     date_parts = [
         part for part in parts
-        if part in ("YYYY", "MM", "DD")
+        if part in ("YYYY", "YY", "MM", "DD")
     ]
 
-    if sorted(date_parts) != ["DD", "MM", "YYYY"]:
+    if sorted(date_parts) not in (
+        ["DD", "MM", "YYYY"],
+        ["DD", "MM", "YY"],
+    ):
         raise ValueError(
-            "Invalid date format. Use something like MM-DD-YYYY."
+            "Invalid date format. Use MM-DD-YYYY or MM-DD-YY."
         )
 
     if any(
-        part not in ("YYYY", "MM", "DD")
+        part not in ("YYYY","YY", "MM", "DD")
         and any(character.isalnum() for character in part)
         for part in parts
     ):
@@ -181,6 +195,7 @@ def parse_import_date(value, date_format):
 
     directives = {
         "YYYY": "%Y",
+        "YY" : "%y",
         "MM": "%m",
         "DD": "%d",
     }
@@ -193,7 +208,8 @@ def parse_import_date(value, date_format):
 
     try:
         parsed = datetime.strptime(text, python_format).date()
-
+        if "YY" in date_parts:
+            parsed = parsed.replace(year=2000 + parsed.year % 100)
         # Require the exact format, including separators.
         if parsed.strftime(python_format) != text:
             raise ValueError()
@@ -233,27 +249,6 @@ def parse_import_time(value):
     raise ValueError(f"Invalid meeting time: {value}")
 
 
-def detect_meeting_time_columns(dataframe):
-    """Find likely start/end columns by their headings."""
-    start_column = None
-    end_column = None
-
-    for column in dataframe.columns:
-        heading = str(column).lower().replace("_", " ").strip()
-
-        if any(word in heading for word in (
-            "start time", "class start", "meeting start",
-            "begins", "begin time"
-        )):
-            start_column = column
-
-        if any(word in heading for word in (
-            "end time", "class end", "meeting end",
-            "finish time", "ends"
-        )):
-            end_column = column
-
-    return start_column, end_column
 
 # Saves local variables back into streamlit session_state
 def save():
@@ -262,6 +257,8 @@ def save():
     streamlit.session_state.import_absentString = absentString
     streamlit.session_state.import_dateRange = dateRange
     streamlit.session_state.import_nameRange = nameRange
+    streamlit.session_state.import_startTimeRange = startTimeRange
+    streamlit.session_state.import_endTimeRange = endTimeRange
     streamlit.session_state.import_bitwiseFlag = bitwiseFlag
     streamlit.session_state.import_selectionData = selectionData
     streamlit.session_state.import_nameFormatOrder = nameFormatOrder
@@ -274,7 +271,7 @@ def update():
     streamlit.rerun()
 # Moves bitwiseFlag/state back based on current stage/state
 def back():
-    global bitwiseFlag
+    global bitwiseFlag, startTimeRange, endTimeRange
     if bitwiseFlag & (1 << 4): # Stage 1 -> Stage 0
         bitwiseFlag = 0
         del (streamlit.session_state.import_dataframe, streamlit.session_state.import_spreadsheet,
@@ -429,7 +426,46 @@ elif bitwiseFlag & (1 << 4): # Stage 1 - Select data from spreadsheet and put it
             absentString = pandas.DataFrame()
             bitwiseFlag &= ~(1 << 8)
             update()
+    with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="card_start_time"):
+        streamlit.session_state["startTimeRangeBox"] = startTimeRange.to_string() if not startTimeRange.empty else inputDefaultText
 
+        startTimeRangeBox = streamlit.text_input(
+            label="Provide the range of cells that contain meeting start times (Optional)",
+            key="startTimeRangeBox",
+            disabled=True
+        )
+
+        if streamlit.button("Set", key="setStartTimeButton", type="primary"):
+            startTimeRange = pandas.DataFrame({
+                "rows": pandas.Series(selectionData.selection["rows"]),
+                "columns": pandas.Series(selectionData.selection["columns"]),
+                "cells": pandas.Series(selectionData.selection["cells"]),
+            })
+            update()
+
+        if streamlit.button("Clear", key="clearStartTimeButton"):
+            startTimeRange = pandas.DataFrame()
+            update()
+    with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="card_end_time"):
+        streamlit.session_state["endTimeRangeBox"] = endTimeRange.to_string() if not endTimeRange.empty else inputDefaultText
+
+        endTimeRangeBox = streamlit.text_input(
+            label="Provide the range of cells that contain meeting end times (Optional)",
+            key="endTimeRangeBox",
+            disabled=True
+        )
+
+        if streamlit.button("Set", key="setEndTimeButton", type="primary"):
+            endTimeRange = pandas.DataFrame({
+                "rows": pandas.Series(selectionData.selection["rows"]),
+                "columns": pandas.Series(selectionData.selection["columns"]),
+                "cells": pandas.Series(selectionData.selection["cells"]),
+            })
+            update()
+
+        if streamlit.button("Clear", key="clearEndTimeButton"):
+            endTimeRange = pandas.DataFrame()
+            update()
     with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom"):
         if streamlit.button("Back"):
             back()
@@ -503,18 +539,27 @@ elif bitwiseFlag & (1 << 10): # Stage 2 - Figure out formatting
         placeholder="MM-DD-YYYY",
     )
 
-    streamlit.write("EX:MM-DD-YYYY")
+    streamlit.write("EX:MM-DD-YYYY or MM-DD-YY")
 
-# Class Meeting Schedule
-    start_column, end_column = detect_meeting_time_columns(
-        spreadsheet
+
+    start_column = (
+        startTimeRange["columns"].dropna().iloc[0]
+        if not startTimeRange.empty
+        and not startTimeRange["columns"].dropna().empty
+        else None
     )
 
-    has_time_columns = (
-        start_column is not None
-        and end_column is not None
-        and start_column != end_column
+    end_column = (
+        endTimeRange["columns"].dropna().iloc[0]
+        if not endTimeRange.empty
+        and not endTimeRange["columns"].dropna().empty
+        else None
     )
+
+    has_start_column = start_column is not None
+    has_end_column = end_column is not None
+
+    has_time_columns = has_start_column or has_end_column
 
     meeting_dates = []
     meeting_date_error = None
@@ -594,318 +639,74 @@ elif bitwiseFlag & (1 << 10): # Stage 2 - Figure out formatting
         )
 
         streamlit.caption(
-            f"Example: {date_example} → "
+            f"Example: {date_example} -> "
             f"{datetime.strptime(date_example_interpreted, '%Y-%m-%d').strftime('%B %d, %Y')}"
         )
-    # Detect spreadsheet times for new meetings only.
-    if (
-        has_time_columns
-        and meeting_date_error is None
-        and new_meeting_dates
-    ):
+        # Read only the time columns selected by the user.
+    if has_time_columns and meeting_date_error is None:
         try:
+            if has_start_column and has_end_column and start_column == end_column:
+                raise ValueError(
+                    "Start and end times must use different columns."
+                )
+
             for _, entry in spreadsheet.iterrows():
                 meeting_day = parse_import_date(
                     entry[date_column], dateFormat
                 )
 
-                # Existing schedules should not be overwritten.
                 if meeting_day not in new_meeting_dates:
                     continue
 
-                if (
-                    pandas.isna(entry[start_column])
-                    or pandas.isna(entry[end_column])
-                    or not str(entry[start_column]).strip()
-                    or not str(entry[end_column]).strip()
-                ):
-                    continue
-
-                starts = parse_import_time(entry[start_column])
-                ends = parse_import_time(entry[end_column])
-
-                if ends <= starts:
-                    raise ValueError(
-                        f"End time must be after start time "
-                        f"on {meeting_day}."
-                    )
-
-                values = (
-                    starts.isoformat(),
-                    ends.isoformat(),
+                starts, ends = spreadsheet_times.get(
+                    meeting_day, (None, None)
                 )
 
-                if (
-                    meeting_day in spreadsheet_times
-                    and spreadsheet_times[meeting_day] != values
+                for index, column in enumerate(
+                    (start_column, end_column)
                 ):
-                    raise ValueError(
-                        f"Conflicting times for {meeting_day}."
-                    )
+                    if column is None:
+                        continue
 
-                spreadsheet_times[meeting_day] = values
+                    value = entry[column]
 
-        except (ValueError, TypeError) as error:
+                    if pandas.isna(value) or not str(value).strip():
+                        continue
+
+                    parsed = parse_import_time(value).isoformat()
+
+                    previous = starts if index == 0 else ends
+
+                    if previous is not None and previous != parsed:
+                        raise ValueError(
+                            f"Conflicting times for {meeting_day}."
+                        )
+
+                    if index == 0:
+                        starts = parsed
+                    else:
+                        ends = parsed
+
+                if starts and ends:
+                    if time.fromisoformat(ends) <= time.fromisoformat(starts):
+                        raise ValueError(
+                            f"End time must be after start time "
+                            f"on {meeting_day}."
+                        )
+
+                spreadsheet_times[meeting_day] = (starts, ends)
+
+        except (ValueError, TypeError, KeyError) as error:
             spreadsheet_time_error = str(error)
             spreadsheet_times = {}
 
-    valid_spreadsheet_times = (
-        bool(spreadsheet_times)
-        and spreadsheet_time_error is None
-        and meeting_date_error is None
-    )
-    with streamlit.container(border=True):
-        streamlit.markdown(
-            "<h2 style='text-align:center;'>"
-            "Dataset Start and End Time Editor</h2>",
-            unsafe_allow_html=True,
-        )
-        if meeting_date_error is None:
-            # Show existing meetings and their stored times.
-            if existing_meetings:
-                streamlit.success(
-                    f"{len(existing_meetings)} existing meeting(s) "
-                    "detected. Their scheduled times will be reused."
-                )
-
-                streamlit.dataframe(
-                    [
-                        {
-                            "Meeting date": meeting_day,
-                            "Starts": _format_time(times[0]),
-                            "Ends": _format_time(times[1]),
-                        }
-                        for meeting_day, times
-                        in sorted(existing_meetings.items())
-                    ],
-                    hide_index=True,
-                )
-            if incomplete_meetings:
-                streamlit.warning(
-                    f"{len(incomplete_meetings)} existing meeting(s) "
-                    "have incomplete schedules. Please assign "
-                    "their start and end times below."
-                )
-            if not new_meeting_dates:
-                streamlit.info(
-                    "All meeting dates already have schedules. "
-                    "No additional meeting times are required."
-                )
-
-            else:
-
-                if valid_spreadsheet_times:
-                    streamlit.success(
-                        f"Spreadsheet times detected for "
-                        f"{len(spreadsheet_times)} meeting(s)."
-                    )
-
-                    streamlit.dataframe(
-                        [
-                            {
-                                "Meeting date": meeting_day,
-                                "Starts":_format_time(times[0]),
-                                "Ends": _format_time(times[1]),
-                            }
-                            for meeting_day, times
-                            in sorted(spreadsheet_times.items())
-                        ],
-                        hide_index=True,
-                    )
-
-                    if streamlit.session_state.import_time_mode not in (
-                        "Use times from spreadsheet",
-                        "Same times for all meetings",
-                    ):
-                        streamlit.session_state.import_time_mode = (
-                            "Use times from spreadsheet"
-                        )
-
-                    mode = streamlit.radio(
-                        "How should meeting times be handled?",
-                        [
-                            "Use times from spreadsheet",
-                            "Same times for all meetings",
-                        ],
-                        key="import_time_mode",
-                    )
-
-                else:
-                    if spreadsheet_time_error:
-                        streamlit.warning(
-                            "Spreadsheet times could not be used: "
-                            f"{spreadsheet_time_error}"
-                        )
-                    else:
-                        streamlit.info(
-                            "No usable meeting times detected. "
-                            "Please provide meeting times."
-                        )
-
-                    mode = "Same times for all meetings"
-
-                    streamlit.session_state.import_time_mode = mode
-
-                # Determine which meetings need default times.
-                if mode == "Use times from spreadsheet":
-                    missing_time_dates = [
-                        meeting_day
-                        for meeting_day in new_meeting_dates
-                        if meeting_day not in spreadsheet_times
-                    ]
-                else:
-                    missing_time_dates = new_meeting_dates
-
-                # Default times only appear when needed.
-                if missing_time_dates:
-                    streamlit.write(
-                        f"Provide default times for "
-                        f"{len(missing_time_dates)} meeting(s)."
-                    )
-                    streamlit.write("**Starts**")
-
-                    start_time = _time_selectors(
-                        "import_start_input",
-                        streamlit.session_state.import_start_time,
-                    )
-
-                    streamlit.write("**Ends**")
-
-                    end_time = _time_selectors(
-                        "import_end_input",
-                        streamlit.session_state.import_end_time,
-                    )
-
-                    streamlit.session_state.import_start_time = start_time
-                    streamlit.session_state.import_end_time = end_time
-
-                    if end_time <= start_time:
-                        streamlit.error(
-                            "End time must be after start time."
-                        )
-                        bitwiseFlag &= ~(1 << 11)
-
-                    else:
-                        deadline = (
-                            datetime.combine(
-                                datetime.today(), end_time
-                            )
-                            + timedelta(minutes=15)
-                        ).strftime("%I:%M %p")
-
-                        streamlit.caption(
-                            f"Check-in closes at {deadline}."
-                        )
-                if len(new_meeting_dates) > 1:
-                    streamlit.divider()
-
-                    streamlit.markdown(
-                        "<h4 style='text-align:center;'>"
-                        "Customize Individual Meeting Times</h4>",
-                        unsafe_allow_html=True,
-                    )
-
-                    streamlit.caption(
-                        "Customize start and end times for new or incomplete meetings."
-                    )
-
-                    overrides = (
-                        streamlit.session_state.import_time_overrides
-                    )
-
-                    selected_date = streamlit.selectbox(
-                        "Select meeting to edit",
-                        new_meeting_dates,
-                        key="import_override_date",
-                    )
-
-                    if selected_date in overrides:
-                        selected_times = overrides[selected_date]
-
-                    elif (
-                        mode == "Use times from spreadsheet"
-                        and selected_date in spreadsheet_times
-                    ):
-                        selected_times = spreadsheet_times[selected_date]
-
-                    else:
-                        selected_times = (
-                            streamlit.session_state.import_start_time.isoformat(),
-                            streamlit.session_state.import_end_time.isoformat(),
-                        )
-
-                    streamlit.write("**Meeting start time**")
-
-                    custom_start = _time_selectors(
-                        f"custom_start_{selected_date}",
-                        time.fromisoformat(selected_times[0]),
-                    )
-
-                    streamlit.write("**Meeting end time**")
-
-                    custom_end = _time_selectors(
-                        f"custom_end_{selected_date}",
-                        time.fromisoformat(selected_times[1]),
-                    )
-
-                    if streamlit.button("Save meeting changes"):
-                        if custom_end <= custom_start:
-                            streamlit.error(
-                                "End time must be after start time."
-                            )
-
-                        else:
-                            overrides[selected_date] = (
-                                custom_start.isoformat(),
-                                custom_end.isoformat(),
-                            )
-
-                            streamlit.success(
-                                f"Meeting times saved for {selected_date}."
-                            )
-
-                    active_overrides = {
-                        meeting_day: times
-                        for meeting_day, times in overrides.items()
-                        if meeting_day in new_meeting_dates
-                    }
-
-                    if active_overrides:
-                        streamlit.write("Customized meetings:")
-
-                        for meeting_day, times in sorted(
-                            active_overrides.items()
-                        ):
-                            left, right = streamlit.columns([4, 1])
-
-                            with left:
-                                streamlit.write(
-                                    f"{meeting_day}: "
-                                    f"{_format_time(times[0])} – {_format_time(times[1])}"
-                                )
-
-                            with right:
-                                if streamlit.button(
-                                    "Remove",
-                                    key=f"remove_{meeting_day}",
-                                ):
-                                    del overrides[meeting_day]
-                                    streamlit.rerun()
-
     # Save scheduling information for Stage 3.
-    streamlit.session_state.import_spreadsheet_times = (
-        spreadsheet_times
-    )
-
-    streamlit.session_state.import_valid_spreadsheet_times = (
-        valid_spreadsheet_times
-    )
-
-    streamlit.session_state.import_existing_meetings = (
-        existing_meetings
-    )
-
-
+    streamlit.session_state.import_meeting_dates = meeting_dates
+    streamlit.session_state.import_new_meeting_dates = new_meeting_dates
+    streamlit.session_state.import_existing_meetings = existing_meetings
+    streamlit.session_state.import_incomplete_meetings = incomplete_meetings
+    streamlit.session_state.import_spreadsheet_times = spreadsheet_times
+    streamlit.session_state.import_spreadsheet_time_error = spreadsheet_time_error
     # parse name formatting
     for namePos, char in enumerate(nameFormat):
         char = char.lower()
@@ -963,6 +764,311 @@ elif bitwiseFlag & (1 << 20):
         streamlit.rerun()
 
 elif bitwiseFlag & (1 << 16): # Stage 3 - Put the stuff in the database
+      # Retrieve scheduling information from Stage 2.
+    meeting_dates = streamlit.session_state.import_meeting_dates
+    new_meeting_dates = streamlit.session_state.import_new_meeting_dates
+    existing_meetings = streamlit.session_state.import_existing_meetings
+    incomplete_meetings = streamlit.session_state.import_incomplete_meetings
+    spreadsheet_times = streamlit.session_state.import_spreadsheet_times
+    spreadsheet_time_error = streamlit.session_state.import_spreadsheet_time_error
+
+    streamlit.subheader("Review Meeting Schedules")
+    streamlit.markdown("""
+    <style>
+        .st-key-import_schedule_table,
+        .st-key-import_default_card,
+        .st-key-import_custom_card {
+            background-color: #ffffff;
+            border: 1px solid #d9dee5;
+            border-radius: 14px;
+            padding: 18px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+        }
+
+        .st-key-import_default_card h4,
+        .st-key-import_custom_card h4 {
+            background-color: transparent;
+            color: #003b70 !important;
+            border-bottom: 2px solid #D4AA00;
+            border-radius: 0;
+            padding: 8px 0 12px 0;
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .st-key-import_default_card .stButton button,
+        .st-key-import_custom_card .stButton button {
+            border-radius: 8px;
+        }
+    </style>
+    """, unsafe_allow_html=True)
+
+       # Collect available start and end times.
+    available_times = {}
+
+    for meeting_day in new_meeting_dates:
+        db_start, db_end = incomplete_meetings.get(
+            meeting_day, (None, None)
+        )
+
+        sheet_start, sheet_end = spreadsheet_times.get(
+            meeting_day, (None, None)
+        )
+
+        available_times[meeting_day] = (
+            sheet_start or db_start,
+            sheet_end or db_end
+        )
+
+    # Identify meetings with missing times.
+    missing_start = [
+        day for day, times in available_times.items()
+        if not times[0]
+    ]
+
+    missing_end = [
+        day for day, times in available_times.items()
+        if not times[1]
+    ]
+
+    # Display scheduling instructions.
+    if missing_start and missing_end:
+        streamlit.info(
+            "Please provide the missing start and end times."
+        )
+    elif missing_start:
+        streamlit.info("Please provide the missing start times.")
+    elif missing_end:
+        streamlit.info("Please provide the missing end times.")
+
+        # Display current meeting schedules.
+    meeting_schedule = []
+
+    for day in meeting_dates:
+        if day in existing_meetings:
+            starts, ends = existing_meetings[day]
+
+        elif day in streamlit.session_state.import_time_overrides:
+            starts, ends = streamlit.session_state.import_time_overrides[day]
+
+        elif day in streamlit.session_state.import_default_meetings:
+            starts, ends = streamlit.session_state.import_default_meetings[day]
+
+        else:
+            starts, ends = available_times.get(day, (None, None))
+
+
+        meeting_schedule.append({
+            "Meeting Date": day,
+            "Start Time": _format_time(starts),
+            "End Time": _format_time(ends),
+        })
+
+    with streamlit.container(
+        border=True,
+        key="import_schedule_table"
+    ):
+        streamlit.markdown("### Meeting Schedules")
+
+        streamlit.dataframe(
+            pandas.DataFrame(meeting_schedule),
+            hide_index=True,
+            width="stretch"
+        )
+
+    # Create the scheduling editor layout.
+    if missing_start or missing_end:
+        default_col, custom_col = streamlit.columns(
+            2, gap="large"
+        )
+    else:
+        custom_col = streamlit.container()
+
+    # Assign default meeting times.
+    if missing_start or missing_end:
+        with default_col.container(
+            border=True,
+            key= "import_default_card"
+            ):
+            streamlit.markdown(
+                "<h4 style='text-align: center;'>"
+                "Set Default Meeting Times</h4>",
+                unsafe_allow_html=True
+            )
+
+            streamlit.caption(
+                "Assign times to meetings that need scheduling."
+            )
+
+            known_starts = sorted({
+                starts
+                for day, (starts, ends) in available_times.items()
+                if starts and (not starts or not ends)
+                and day not in streamlit.session_state.import_time_overrides
+            })
+
+            known_ends = sorted({
+                ends
+                for day, (starts, ends) in available_times.items()
+                if ends and (not starts or not ends)
+                and day not in streamlit.session_state.import_time_overrides
+            })
+
+            streamlit.markdown("**Start Time**")
+
+            default_start = _time_selectors(
+                "import_default_start",
+                time.fromisoformat(known_starts[0])
+                if known_starts else time(1, 0)
+            )
+
+            streamlit.markdown("**End Time**")
+
+            default_end = _time_selectors(
+                "import_default_end",
+                time.fromisoformat(known_ends[0])
+                if known_ends else time(1, 0)
+            )
+            if streamlit.button(
+                "Save",
+                key="import_save_default",
+                width="stretch",
+                type="primary"
+            ):
+                if default_end <= default_start:
+                    streamlit.error("End time must be after start time.")
+                else:
+                    for day, (starts, ends) in available_times.items():
+                        if day in streamlit.session_state.import_time_overrides:
+                            continue
+
+                        if starts and ends:
+                            continue
+
+                        streamlit.session_state.import_default_meetings[day] = (
+                            default_start.isoformat(),
+                            default_end.isoformat()
+                        )
+
+                    streamlit.session_state.import_default_saved = True
+                    streamlit.rerun()
+
+            if streamlit.session_state.pop("import_default_saved", False):
+                streamlit.success("Default meeting times saved!", icon="✅")
+
+    # Allow individual meeting time customization.
+    if new_meeting_dates:
+        with custom_col.container(
+            border=True,
+            key="import_custom_card"
+            ):
+            streamlit.markdown(
+                "<h4 style='text-align: center;'>"
+                "Customize Individual Meeting Times</h4>",
+                unsafe_allow_html=True
+            )
+
+            selected_date = streamlit.selectbox(
+                "Select a meeting date",
+                new_meeting_dates,
+                key="import_custom_date"
+            )
+
+            selected_times = (
+                streamlit.session_state.import_time_overrides.get(selected_date)
+                or streamlit.session_state.import_default_meetings.get(selected_date)
+                or available_times[selected_date]
+            )
+
+            streamlit.markdown("**Start Time**")
+
+            custom_start = _time_selectors(
+                f"import_custom_start_{selected_date}_{selected_times[0]}",
+                time.fromisoformat(selected_times[0])
+                if selected_times[0] else time(1, 0)
+            )
+
+            streamlit.markdown("**End Time**")
+
+            custom_end = _time_selectors(
+                f"import_custom_end_{selected_date}_{selected_times[1]}",
+                time.fromisoformat(selected_times[1])
+                if selected_times[1] else time(1, 0)
+            )
+
+            if streamlit.button(
+                "Save",
+                key="import_save_custom",
+                width="stretch",
+                type="primary"
+            ):
+                if custom_end <= custom_start:
+                    streamlit.error(
+                        "End time must be after start time."
+                    )
+                else:
+                    streamlit.session_state.import_time_overrides[selected_date] = (
+                        custom_start.isoformat(),
+                        custom_end.isoformat()
+                    )
+
+                    streamlit.session_state.import_default_meetings.pop(
+                        selected_date, None
+                    )
+
+                    streamlit.session_state.import_custom_saved = True
+                    streamlit.rerun()
+
+            if streamlit.session_state.pop(
+                "import_custom_saved", False
+            ):
+                streamlit.success(
+                    "Customized meeting time saved!",
+                    icon="✅"
+                )
+
+    streamlit.divider()
+                       # Collect confirmed meeting times.
+    confirmed_times = {}
+    unassigned_dates = []
+
+    for day in new_meeting_dates:
+        starts, ends = (
+            streamlit.session_state.import_time_overrides.get(day)
+            or streamlit.session_state.import_default_meetings.get(day)
+            or available_times[day]
+        )
+
+        if not starts or not ends:
+            unassigned_dates.append(day)
+            continue
+
+        if time.fromisoformat(ends) <= time.fromisoformat(starts):
+            unassigned_dates.append(day)
+            continue
+
+        confirmed_times[day] = (starts, ends)
+
+    if unassigned_dates:
+        streamlit.info(
+            "All meetings must have valid start and end times "
+            "before importing."
+        )
+    else:
+        streamlit.success("All meeting times are confirmed.")
+
+    if streamlit.button("← Back", key="import_stage3_back"):
+        back()
+    # Require final confirmation before database changes.
+    import_clicked = streamlit.button(
+        "Import Attendance",
+        disabled=bool(unassigned_dates),
+        type="primary"
+    )
+
+    if not import_clicked:
+        streamlit.stop()
     conn = get_connection()
     try:
             formatSkipper = ""
@@ -1083,41 +1189,7 @@ elif bitwiseFlag & (1 << 16): # Stage 3 - Put the stuff in the database
                     end_value = existing["end_time"]
 
                     if not start_value or not end_value:
-
-                        mode = streamlit.session_state.import_time_mode
-                        overrides = (
-                            streamlit.session_state.import_time_overrides
-                        )
-                        spreadsheet_times = (
-                            streamlit.session_state.import_spreadsheet_times
-                        )
-
-                        if meeting_date in overrides:
-                            start_value, end_value = overrides[meeting_date]
-
-                        elif (
-                            mode == "Use times from spreadsheet"
-                            and meeting_date in spreadsheet_times
-                        ):
-                            start_value, end_value = (
-                                spreadsheet_times[meeting_date]
-                            )
-
-                        else:
-                            start_value = (
-                                streamlit.session_state.import_start_time.isoformat()
-                            )
-                            end_value = (
-                                streamlit.session_state.import_end_time.isoformat()
-                            )
-
-                        if (
-                            time.fromisoformat(end_value)
-                            <= time.fromisoformat(start_value)
-                        ):
-                            raise ValueError(
-                                "End time must be after start time."
-                            )
+                        start_value, end_value = confirmed_times[meeting_date]
 
                         conn.execute(
                             """
@@ -1133,46 +1205,8 @@ elif bitwiseFlag & (1 << 16): # Stage 3 - Put the stuff in the database
                         )
 
                 else:
-                    # Assign times only to newly created meetings.
-                    mode = streamlit.session_state.import_time_mode
-                    overrides = (
-                        streamlit.session_state.import_time_overrides
-                    )
-                    spreadsheet_times = (
-                        streamlit.session_state.import_spreadsheet_times
-                    )
-
-                    # Individual overrides have highest priority.
-                    if meeting_date in overrides:
-                        start_value, end_value = overrides[meeting_date]
-
-                    # Otherwise, use available spreadsheet times.
-                    elif (
-                        mode == "Use times from spreadsheet"
-                        and meeting_date in spreadsheet_times
-                    ):
-                        start_value, end_value = (
-                            spreadsheet_times[meeting_date]
-                        )
-
-                    # Use default times for remaining meetings.
-                    else:
-                        start_value = (
-                            streamlit.session_state.import_start_time.isoformat()
-                        )
-                        end_value = (
-                            streamlit.session_state.import_end_time.isoformat()
-                        )
-
-                    # Validate new meeting times.
-                    if (
-                        time.fromisoformat(end_value)
-                        <= time.fromisoformat(start_value)
-                    ):
-                        raise ValueError(
-                            f"End time must be after start time "
-                            f"on {meeting_date}."
-                        )
+                  # Use the confirmed meeting times from Stage 3.
+                    start_value, end_value = confirmed_times[meeting_date]
 
                     # Create the new scheduled meeting.
                     cursor = conn.execute(
