@@ -109,7 +109,7 @@ with st.expander("Scheduled Sessions"):
         st.write(f"Total submissions: {len(responses)}")
         if st.toggle("Show submitted responses", key=f"show_resp_{selected_session}"):
             for index, response in enumerate(responses, start=1):
-                st.markdown(f"**Response {index}**")
+                st.markdown(rf"$\textsf{{\large Response {index}}}$")
                 st.write("Question:", response["question"])
                 st.write("Answer:", response["answer"])
 

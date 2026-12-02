@@ -179,7 +179,7 @@ if st.session_state["show_class_details"]:
         st.rerun()
 
     st.divider()
-
+    
     st.header("Attendance Summary")
 
     records = get_attendance_history(teaching_id, student["id"])
