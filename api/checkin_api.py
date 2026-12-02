@@ -62,7 +62,7 @@ def submit_checkin(account_id, scheduled_id, question, answer):
                     student.id AS student_id,
                     scheduled.date,
                     scheduled.start_time,
-                    scheduled.end_time
+                    scheduled.end_time,
                     scheduled.is_cancelled
                 FROM student
                 JOIN enrolled

@@ -1,11 +1,12 @@
 import sqlite3
+from zoneinfo import ZoneInfo
 from contextlib import closing
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import TypedDict
 
 from src import database as db
 
-
+CLASS_TIMEZONE = ZoneInfo("America/New_York")
 class AttendanceEdit(TypedDict):
     student_id: int
     attendance_status: str
@@ -169,11 +170,16 @@ def list_students_for_session(
             student.last_name,
             attendance.check_in_time,
         CASE
-            WHEN attendance.student_id IS NULL THEN 'Not recorded'
-            ELSE attendance.attendance_status
+           WHEN attendance.student_id IS NOT NULL
+                THEN attendance.attendance_status
+            ELSE 'Not recorded'
         END AS attendance_status
         FROM enrolled
         JOIN student ON student.id = enrolled.student_id
+        JOIN scheduled
+            ON scheduled.id = ?
+            AND scheduled.teaching_id = enrolled.teaching_id
+            AND scheduled.is_cancelled = 0
         LEFT JOIN attendance
             ON attendance.student_id = student.id
             AND attendance.scheduled_id = ?
@@ -189,8 +195,86 @@ def list_students_for_session(
             raise ValueError("The selected class meeting no longer exists.")
         if session["teaching_id"] != teaching_id:
             raise ValueError("The selected class meeting does not belong to this class.")
-        return conn.execute(query, (scheduled_id, teaching_id)).fetchall()
+        return conn.execute(query, (scheduled_id, scheduled_id, teaching_id)).fetchall()
 
+def finalize_meeting_attendance(scheduled_id: int) -> int:
+    """Automatically mark students absent after a meeting ends."""
+
+    with closing(db.get_connection()) as conn:
+        with conn:
+            meeting = conn.execute(
+                """
+                SELECT teaching_id, date, end_time, is_cancelled
+                FROM scheduled
+                WHERE id = ?
+                """,
+                (scheduled_id,),
+            ).fetchone()
+
+            if meeting is None:
+                raise ValueError("The selected meeting does not exist.")
+
+            # Do not finalize canceled meetings.
+            if meeting["is_cancelled"]:
+                return 0
+
+            # Cannot determine when a meeting ended without an end time.
+            if not meeting["end_time"]:
+                return 0
+
+            meeting_end = datetime.combine(
+                date.fromisoformat(meeting["date"]),
+                time.fromisoformat(meeting["end_time"]),
+            )
+
+            # Do not mark students absent before the meeting ends.
+            if datetime.now(CLASS_TIMEZONE).replace(tzinfo=None) < meeting_end + timedelta(minutes = 15):
+                return 0
+
+            # Insert Absent records only for students without a record.
+            cursor = conn.execute(
+                """
+                INSERT INTO attendance
+                    (scheduled_id, student_id, check_in_time,
+                     is_deleted, attendance_status)
+                SELECT ?, enrolled.student_id, ?, 0, 'Absent'
+                FROM enrolled
+                WHERE enrolled.teaching_id = ?
+                ON CONFLICT (scheduled_id, student_id)
+                DO UPDATE SET
+                    check_in_time = excluded.check_in_time,
+                    is_deleted = 0,
+                    attendance_status = 'Absent'
+                WHERE attendance.is_deleted = 1
+                    OR attendance.attendance_status = 'Not recorded'
+                """,
+                (
+                    scheduled_id,
+                    meeting_end.isoformat(sep=" "),
+                    meeting["teaching_id"],
+                ),
+            )
+
+            return cursor.rowcount
+def finalize_completed_meetings() -> int:
+    """Finalize all meetings whose check-in deadlines have passed."""
+
+    with closing(db.get_connection()) as conn:
+        meetings = conn.execute(
+            """
+            SELECT id
+            FROM scheduled
+            WHERE is_cancelled = 0
+              AND end_time IS NOT NULL
+            """
+        ).fetchall()
+
+    total_absences = 0
+
+    for meeting in meetings:
+        total_absences += finalize_meeting_attendance(meeting["id"])
+
+    return total_absences
 
 
 
@@ -204,7 +288,7 @@ def create_scheduled_session(
 
     meeting_datetime = datetime.combine(session_date, start_time)
 
-    if meeting_datetime <= datetime.now():
+    if meeting_datetime <= datetime.now(CLASS_TIMEZONE).replace(tzinfo=None):
         raise ValueError("Cannot schedule a meeting in the past.")
 
     if end_time <= start_time:
@@ -300,7 +384,7 @@ def save_attendance_records(
     with closing(db.get_connection()) as conn:
         with conn:
             session = conn.execute(
-                """SELECT teaching_id, is_cancelled
+                """SELECT teaching_id, date, end_time, is_cancelled
                    FROM scheduled
                    WHERE id = ?
                 """,
@@ -315,6 +399,25 @@ def save_attendance_records(
                 raise ValueError(
                     "Attendance cannot be edited for a canceled meeting."
                 )
+
+            # Prevent Not recorded after the check-in deadline.
+            if session["end_time"] is not None:
+                meeting_end = datetime.combine(
+                    date.fromisoformat(session["date"]),
+                    time.fromisoformat(session["end_time"]),
+                )
+
+                deadline = meeting_end + timedelta(minutes=15)
+
+                if datetime.now(CLASS_TIMEZONE).replace(tzinfo=None) >= deadline:
+                    if any(
+                        status == "Not recorded"
+                        for _, status, _ in normalized_records
+                    ):
+                        raise ValueError(
+                            "Not recorded is unavailable after the "
+                            "meeting's check-in deadline."
+                        )
             enrolled_student_ids = {
                 row["student_id"]
                 for row in conn.execute(
@@ -388,7 +491,7 @@ def update_scheduled_session(
 
     new_datetime = datetime.combine(session_date, start_time)
 
-    if new_datetime <= datetime.now():
+    if new_datetime <= datetime.now(CLASS_TIMEZONE).replace(tzinfo=None):
         raise ValueError("Cannot move a meeting to a past date or time.")
 
     if end_time <= start_time:
@@ -420,7 +523,7 @@ def update_scheduled_session(
                 time.fromisoformat(meeting["start_time"]),
             )
 
-            if original_datetime <= datetime.now():
+            if original_datetime <= datetime.now(CLASS_TIMEZONE).replace(tzinfo=None):
                 raise ValueError(
                     "Meetings that have already started cannot be rescheduled."
                 )
@@ -470,7 +573,7 @@ def cancel_scheduled_session(scheduled_id: int) -> None:
                 time.fromisoformat(meeting["start_time"]),
             )
 
-            if meeting_datetime <= datetime.now():
+            if meeting_datetime <= datetime.now(CLASS_TIMEZONE).replace(tzinfo=None):
                 raise ValueError("Past meetings cannot be canceled.")
 
             conn.execute(
