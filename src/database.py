@@ -44,6 +44,21 @@ def init_db():
             if "question" not in scheduled_columns:
                 conn.execute("ALTER TABLE scheduled ADD COLUMN question TEXT")
 
+        student_exists = conn.execute("""
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'student'
+        """).fetchone()
+
+        if student_exists:
+            student_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(student)")
+            }
+
+            # Must run before the schema below, which indexes student.email.
+            if "email" not in student_columns:
+                conn.execute("ALTER TABLE student ADD COLUMN email TEXT")
+                
         # Remove the old unrestricted unique index.
         existing_index = conn.execute("""
             SELECT sql FROM sqlite_master

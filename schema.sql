@@ -40,8 +40,14 @@ CREATE TABLE IF NOT EXISTS student(
     last_name VARCHAR(70) NOT NULL,
     account_id INTEGER REFERENCES accounts(id),
     active TINYINT NOT NULL DEFAULT 0
-    CHECK (active = 0 OR account_id IS NOT NULL)
+    CHECK (active = 0 OR account_id IS NOT NULL),
+    email TEXT -- KSU email from the roster, links the student to their account on sign-up
 );
+
+-- A roster email can belong to only one student
+CREATE UNIQUE INDEX IF NOT EXISTS unique_student_email
+ON student (email)
+WHERE email IS NOT NULL;
 
 -- A class that could exist
 CREATE TABLE IF NOT EXISTS class(
