@@ -6,6 +6,7 @@ import extra_streamlit_components as stx
 import streamlit as st
 from sqlite3 import Error, IntegrityError
 from api import auth_api
+from api.roster_api import link_account_to_roster
 from src.database import get_connection 
 
 COOKIE = "session_token"
@@ -29,6 +30,8 @@ def signup_user_account(email, password, first_name, last_name):
             email.strip().lower(), hashword, first_name.strip(), last_name.strip()
         )
         if acc:
+            # On a class roster already, link the new login to it
+            link_account_to_roster(acc,email)
             return True
         else:
             return False

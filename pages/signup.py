@@ -49,6 +49,8 @@
 import streamlit
 from src.database import get_connection
 from src.passwords import signup_user_account
+from api.auth_api import get_account
+from api.roster_api import enrolled_classes
 from src.style import setup_page, brand_header
 
 setup_page("Sign Up | CheckIn", hide_sidebar=True)
@@ -87,6 +89,16 @@ with center:
                 )
                 conn.commit()
             streamlit.success("Account created. You can log in now.")
+            account = get_account(user_email.strip().lower())
+            if account["role"] == "STUDENT":
+                classes = enrolled_classes(account["id"])
+                if classes:
+                    streamlit.info("You're enrolled in: " + ", ".join(classes))
+                else:
+                    streamlit.info(
+                        "Your email isn't on a class roster yet. Ask your professor "
+                        "to add it, and you'll be added automatically."
+                    )
         else:
             streamlit.error("That email is already registered.")
 

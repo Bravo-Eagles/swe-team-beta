@@ -29,6 +29,19 @@ def link_account_to_roster(account_id, email):
         ).rowcount
     return linked > 0
 
+def enrolled_classes(account_id):
+    """Names of the classes this login is enrolled in, e.g. "Software Engineering (CS 33901)"."""
+    with closing(db.get_connection()) as conn:
+        rows = conn.execute(
+            """SELECT DISTINCT c.name, c.course_id FROM student s
+               JOIN enrolled e ON e.student_id = s.id
+               JOIN teaching t ON t.id = e.teaching_id
+               JOIN class c ON c.id = t.class_id
+               WHERE s.account_id = ? AND s.active = 1
+               ORDER BY c.name""",
+            (account_id,),
+        ).fetchall()
+    return [f"{row['name']} ({row['course_id']})" for row in rows]
 
 def parse_roster(text):
     """Read lines like "Lelouch Lamperouge, llamper1@kent.edu".
