@@ -3,6 +3,7 @@ student's login is linked to their roster entry by that same email,
 whichever happens first (roster or sign-up)."""
 
 import re
+import secrets
 from contextlib import closing
 
 from src import database as db
@@ -130,3 +131,112 @@ def add_roster_students(teacher_account_id, teaching_id, students):
             else:
                 counts["already_enrolled"] += 1
     return counts
+
+# ---------------------------------------------------------------------------
+# Class invite links: one secret link per class, like a Discord invite.
+# ---------------------------------------------------------------------------
+
+def _check_teacher(conn, teacher_account_id, teaching_id):
+    """Stop unless this account teaches this class."""
+    teaches = conn.execute(
+        """SELECT 1 FROM teaching t
+           JOIN teacher te ON te.id = t.teacher_id
+           WHERE t.id = ? AND te.account_id = ?""",
+        (teaching_id, teacher_account_id),
+    ).fetchone()
+    if teaches is None:
+        raise ValueError("You do not teach this class.")
+
+
+def get_join_code(teacher_account_id, teaching_id, new=False):
+    """Return the class's invite code, making one if it has none.
+
+    new=True replaces the old code, so an old (leaked) link stops working.
+    """
+    with closing(db.get_connection()) as conn, conn:
+        _check_teacher(conn, teacher_account_id, teaching_id)
+        row = conn.execute(
+            "SELECT join_code FROM teaching WHERE id = ?", (teaching_id,)
+        ).fetchone()
+        if row["join_code"] and not new:
+            return row["join_code"]
+        code = secrets.token_urlsafe(8)
+        conn.execute(
+            "UPDATE teaching SET join_code = ? WHERE id = ?", (code, teaching_id)
+        )
+        return code
+
+
+def turn_off_join_link(teacher_account_id, teaching_id):
+    """Stop the class's invite link from working."""
+    with closing(db.get_connection()) as conn, conn:
+        _check_teacher(conn, teacher_account_id, teaching_id)
+        conn.execute(
+            "UPDATE teaching SET join_code = NULL WHERE id = ?", (teaching_id,)
+        )
+
+
+def find_join_class(code):
+    """The class behind an invite code, or None if the link is wrong or turned off."""
+    if not code:
+        return None
+    with closing(db.get_connection()) as conn:
+        return conn.execute(
+            """SELECT t.id AS teaching_id, c.name, c.course_id, t.semester, t.year
+               FROM teaching t JOIN class c ON c.id = t.class_id
+               WHERE t.join_code = ?""",
+            (code,),
+        ).fetchone()
+
+
+def join_class(account_id, code, first_name=None, last_name=None):
+    """Enroll this login in the class behind an invite code.
+
+    Uses the login's student record if it has one (or a roster entry with
+    its email); otherwise creates one, which needs a first and last name.
+    Returns the class row, or None if the link is wrong or turned off.
+    """
+    found = find_join_class(code)
+    if found is None:
+        return None
+    with closing(db.get_connection()) as conn, conn:
+        email = conn.execute(
+            "SELECT email FROM accounts WHERE id = ?", (account_id,)
+        ).fetchone()["email"]
+        student = conn.execute(
+            "SELECT id FROM student WHERE account_id = ?", (account_id,)
+        ).fetchone()
+        if student is None:
+            # On a roster under this email but not linked yet? Link that entry.
+            student = conn.execute(
+                "SELECT id FROM student WHERE email = ? AND account_id IS NULL",
+                (email,),
+            ).fetchone()
+            if student:
+                conn.execute(
+                    "UPDATE student SET account_id = ?, active = 1 WHERE id = ?",
+                    (account_id, student["id"]),
+                )
+        if student is None:
+            if not (first_name or "").strip() or not (last_name or "").strip():
+                raise ValueError("Please enter your first and last name.")
+            student_id = conn.execute(
+                """INSERT INTO student (first_name, last_name, account_id, active, email)
+                   VALUES (?, ?, ?, 1, ?)""",
+                (first_name.strip(), last_name.strip(), account_id, email),
+            ).lastrowid
+        else:
+            student_id = student["id"]
+        conn.execute(
+            "INSERT OR IGNORE INTO enrolled (teaching_id, student_id) VALUES (?, ?)",
+            (found["teaching_id"], student_id),
+        )
+    return found
+
+
+def has_student_record(account_id):
+    """Whether this login already has a student record (so joining needs no name)."""
+    with closing(db.get_connection()) as conn:
+        return conn.execute(
+            "SELECT 1 FROM student WHERE account_id = ?", (account_id,)
+        ).fetchone() is not None
