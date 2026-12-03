@@ -14,12 +14,26 @@ def get_account(email: str):
         print(f"An Error Occurred in get_account: {e}")
         return None
 
-def make_account(email, pass_hash):
-    query = "INSERT INTO accounts (email, password_hash) VALUES (?, ?);"
+def make_account(email, pass_hash, first_name, last_name):
+    query = """
+        INSERT INTO accounts (email, password_hash, role)
+        SELECT ?, ?, CASE WHEN NOT EXISTS (SELECT 1 FROM accounts)
+                         THEN 'TEACHER' ELSE 'STUDENT' END
+    """
     try:
         with db.get_connection() as conn:
             cursor = conn.execute(query, (email, pass_hash))
-            return cursor.lastrowid
+            account_id = cursor.lastrowid
+            role = conn.execute(
+                "SELECT role FROM accounts WHERE id = ?", (account_id,)
+            ).fetchone()["role"]
+            if role == "TEACHER":
+                conn.execute(
+                    """INSERT INTO teacher (first_name, last_name, account_id)
+                       VALUES (?, ?, ?)""",
+                    (first_name, last_name, account_id),
+                )
+            return account_id
     except sqlite3.Error as e:
         print(f"An Error Occurred: {e}")
         return False
