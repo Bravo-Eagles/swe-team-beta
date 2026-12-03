@@ -66,8 +66,10 @@ CREATE TABLE IF NOT EXISTS scheduled(
     date DATE NOT NULL,
     start_time TIME NOT NULL,
     end_time TIME,
-    is_cancelled BOOLEAN NOT NULL DEFAULT 0
+    is_cancelled BOOLEAN NOT NULL DEFAULT 0,
+    question TEXT -- Exit slip question for this meeting (NULL = the default question)
 );
+
 CREATE UNIQUE INDEX IF NOT EXISTS unique_class_meeting
 ON scheduled (teaching_id, date, start_time)
 WHERE is_cancelled = 0;
