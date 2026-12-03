@@ -21,11 +21,13 @@ def verify_password(password: str, stored_hash: str) -> bool:
     """Return True if the password matches the stored hash."""
     return bcrypt.checkpw(password.encode(), stored_hash.encode())
 
-def signup_user_account(email, password):
+def signup_user_account(email, password, first_name, last_name):
     """Creates a User Account"""
     try:
         hashword = hash_password(password)
-        acc = auth_api.make_account(email.strip().lower(), hashword)
+        acc = auth_api.make_account(
+            email.strip().lower(), hashword, first_name.strip(), last_name.strip()
+        )
         if acc:
             return True
         else:
