@@ -100,6 +100,42 @@ class RosterApiTests(unittest.TestCase):
             roster_api.add_roster_students(2, 40, students)
         self.assertEqual(self.query("SELECT COUNT(*) FROM student"), [(0,)])
 
+    def test_invite_link_only_for_the_classes_teacher(self):
+        with self.assertRaisesRegex(ValueError, "do not teach"):
+            roster_api.get_join_code(2, 40)
+        code = roster_api.get_join_code(1, 40)
+        self.assertEqual(roster_api.get_join_code(1, 40), code)  # same link until renewed
+        self.assertEqual(roster_api.find_join_class(code)["teaching_id"], 40)
+
+    def test_new_link_and_turning_off_stop_old_links(self):
+        old = roster_api.get_join_code(1, 40)
+        new = roster_api.get_join_code(1, 40, new=True)
+        self.assertNotEqual(old, new)
+        self.assertIsNone(roster_api.find_join_class(old))
+        roster_api.turn_off_join_link(1, 40)
+        self.assertIsNone(roster_api.find_join_class(new))
+        self.assertIsNone(roster_api.join_class(self.add_account("late@kent.edu"), new, "Late", "Student"))
+
+    def test_joining_by_link_creates_and_enrolls_a_student(self):
+        code = roster_api.get_join_code(1, 40)
+        account_id = self.add_account("jdoe1@kent.edu")
+        with self.assertRaisesRegex(ValueError, "first and last name"):
+            roster_api.join_class(account_id, code)
+        roster_api.join_class(account_id, code, "Jane", "Doe")
+        roster_api.join_class(account_id, code, "Jane", "Doe")  # twice is harmless
+        self.assertEqual(
+            self.query("SELECT first_name, email, account_id, active FROM student"),
+            [("Jane", "jdoe1@kent.edu", account_id, 1)],
+        )
+        self.assertEqual(roster_api.enrolled_classes(account_id), ["Software Engineering (CS 33901)"])
+
+    def test_joining_by_link_uses_the_email_roster_entry(self):
+        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
+        roster_api.add_roster_students(1, 40, students)
+        account_id = self.add_account("jdoe1@kent.edu")
+        roster_api.join_class(account_id, roster_api.get_join_code(1, 40))  # no name needed
+        self.assertEqual(self.query("SELECT COUNT(*) FROM student"), [(1,)])
+        self.assertEqual(self.query("SELECT account_id, active FROM student"), [(account_id, 1)])
 
 if __name__ == "__main__":
     unittest.main()
