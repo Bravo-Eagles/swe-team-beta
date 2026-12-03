@@ -2,14 +2,23 @@ import streamlit as st
 from src.passwords import require_role
 from api.courses import get_classes
 from api.courses import get_class_roster, get_teacher_id, get_teaching_section, search_addable_students, add_students_to_section
-from api.attendance_api import create_scheduled_session, list_scheduled_sessions, list_students_for_session
-from datetime import date, time
+from api.attendance_api  import ( create_scheduled_session, list_scheduled_sessions, list_students_for_session, finalize_meeting_attendance)
+
+from datetime import time, datetime
+from zoneinfo import ZoneInfo
 from src.sidebar import sidebar
-from api.exit_slip_api import list_teacher_responses
+from api.exit_slip_api import (
+    DEFAULT_QUESTION,
+    MAX_QUESTION_LENGTH,
+    get_meeting_question,
+    list_teacher_responses,
+    set_meeting_question,
+)
 from src.ai_summary import summarize_responses
 from requests import RequestException
 from src.style import setup_page
 
+CLASS_TIMEZONE = ZoneInfo("America/New_York")
 # Require teacher permissions
 user = require_role(["TEACHER"])
 sidebar()
@@ -86,24 +95,64 @@ with st.expander("Scheduled Sessions"):
 
         selected_session = st.selectbox("Select a Session", list(session_options), format_func=section_labels)
         try:
+            finalize_meeting_attendance(selected_session)
             students = list_students_for_session(teaching_id, selected_session)
         except ValueError as e:
             st.error(str(e))
         else:
-            present = sum(r["check_in_time"] is not None for r in students)
-            st.metric("Present", f"{present} / {len(students)}")
+            present = sum(
+                r["attendance_status"] == "Present"
+                for r in students
+            )
+
+            absent = sum(
+                r["attendance_status"] == "Absent"
+                for r in students
+            )
+
+            not_recorded = sum(
+                r["attendance_status"] == "Not recorded"
+                for r in students
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric("Present", present)
+            col2.metric("Absent", absent)
+            col3.metric("Not recorded", not_recorded)
+
+            st.caption(f"Total enrolled students: {len(students)}")
             st.dataframe(
                 [
                     {
                         "Student": f"{r['first_name']} {r['last_name']}",
-                        "Status": "Present" if r["check_in_time"] else "Absent",
+                        "Status": r["attendance_status"],
                         "Check-in": r["check_in_time"] or "",
                     }
                     for r in students
                 ],
                 hide_index=True,
             )
-
+        st.subheader("Exit Slip Question")
+        current_question = get_meeting_question(selected_session)
+        with st.form(f"question_form_{selected_session}"):
+            new_question = st.text_input(
+                "Question students answer when they check in",
+                value="" if current_question == DEFAULT_QUESTION else current_question,
+                placeholder=DEFAULT_QUESTION,
+                max_chars=MAX_QUESTION_LENGTH,
+                key=f"question_input_{selected_session}",
+            )
+            st.caption("Leave it empty to use the default question.")
+            save_question = st.form_submit_button("Save question")
+        if save_question:
+            try:
+                set_meeting_question(user["id"], selected_session, new_question)
+            except ValueError as e:
+                st.error(str(e))
+            else:
+                st.success("Question saved. Students will see it when they check in.")
+                
         st.subheader("Exit Slip Responses")
         responses = list_teacher_responses(user["id"], selected_session)
         st.write(f"Total submissions: {len(responses)}")
@@ -136,18 +185,42 @@ with st.expander("Scheduled Sessions"):
             st.caption("AI-generated from the submissions available when requested. Review against the original responses.")
         elif not responses:
             st.info("No responses have been submitted yet.")
+    else:
+        st.info("No scheduled meetings.")
             
                 
 
 # Add a meeting
 with st.expander("Add a class meeting"):
     with st.form("add_class_meeting"):
-        meeting_date = st.date_input("Date", value=date.today())
-        meeting_start = st.time_input("Start time", value=time(8, 0))
-        add_meeting = st.form_submit_button("Add meeting")
+        meeting_date = st.date_input("Date", value=datetime.now(CLASS_TIMEZONE).date())
+        col1, col2 = st.columns(2)
 
+        with col1:
+            meeting_start = st.time_input("Start time", value=time(8, 0))
+        with col2:
+            meeting_end = st.time_input("End time",value=time(9, 0))
+        st.caption(
+            "Students who have not checked in will be "
+            "marked Absent 15 minutes after the meeting ends."
+        )
+        add_meeting = st.form_submit_button("Add meeting")
     if add_meeting:
-        if create_scheduled_session(teaching_id, meeting_date, meeting_start):
-            st.success("Class meeting added.")
+        if meeting_end <= meeting_start:
+            st.error("End time must be after start time.")
         else:
-            st.error("Could not add the meeting.")
+            try:
+                created = create_scheduled_session(
+                    teaching_id,
+                    meeting_date,
+                    meeting_start,
+                    meeting_end
+                )
+
+                if created:
+                    st.success("Class meeting added.")
+                else:
+                    st.error("Could not add the meeting.")
+
+            except ValueError as e:
+                st.error(str(e))

@@ -5,6 +5,7 @@ from src.passwords import require_role
 from src.style import setup_page
 from src.passwords import require_login
 from api.checkin_api import get_checkin_details, submit_checkin
+from api.exit_slip_api import get_meeting_question
 from src.style import setup_page
 
 from src.passwords import current_user
@@ -19,22 +20,6 @@ from api.nfc_api import (
     record_tap,
 )
 
-# Remember the class if the student needs to log in
-raw_id = st.query_params.get("scheduled_id")
-
-if current_user() is None:
-    if raw_id:
-        st.session_state["pending_checkin_id"] = str(raw_id)
-    st.switch_page("./pages/login.py")
-
-# Allow only students
-user = require_role(["STUDENT"])
-sidebar()
-
-setup_page("Check In", layout="wide", gradient=False)
-
-st.title("Student Check-In")
-
 # Factory key (all zeros) for testing. Replace with our own secret key before real use.
 FACTORY_KEY = bytes(16)
 
@@ -44,6 +29,10 @@ TAP_ERRORS = {
     TAP_TOO_OLD: "This check-in link has expired. Please tap the tag again.",
     TAP_UNKNOWN_TAG: "This tag isn't registered. Please let your professor know.",
 }
+
+# Check the tag link FIRST, before any login redirect. Switching to the
+# login page drops the link from the address bar, so the tap has to be
+# recorded and remembered (nfc_uid) before we leave this page.
 
 picc_data = st.query_params.get("picc_data")
 cmac = st.query_params.get("cmac")
@@ -64,6 +53,22 @@ if picc_data and cmac:
     # the link from the address bar so reruns don't check it again.
     st.session_state["nfc_uid"] = uid
     st.query_params.clear()
+
+# Remember the class if the student needs to log in
+raw_id = st.query_params.get("scheduled_id")
+
+if current_user() is None:
+    if raw_id:
+        st.session_state["pending_checkin_id"] = str(raw_id)
+    st.switch_page("./pages/login.py")
+
+# Allow only students
+user = require_role(["STUDENT"])
+sidebar()
+
+setup_page("Check In", layout="wide", gradient=False)
+
+st.title("Student Check-In")
 
 raw_id = st.query_params.get("scheduled_id")
 
@@ -105,10 +110,7 @@ with st.container(border=True, key="card_checkin_details"):
     c3.caption("Start time")
     c3.write(details["start_time"])
 
-question = (
-    "What is one thing you learned today, "
-    "and what is one question you still have?"
-)
+question = get_meeting_question(scheduled_id)
 
 st.subheader("Exit Slip")
 st.info(question)

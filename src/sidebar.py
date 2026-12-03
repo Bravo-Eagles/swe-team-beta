@@ -1,5 +1,5 @@
 import streamlit as st
-from src.passwords import require_login
+from src.passwords import require_login, logout
 from api.auth_api import get_user_role
 
 
@@ -24,7 +24,10 @@ def sidebar():
             "pages/exit_slip.py",
             label="Exit Slip"
         )
-
+        st.sidebar.page_link(
+            "pages/graphs.py",
+            label="My Attendance"
+        )
     elif role == "TEACHER":
         st.sidebar.page_link(
             "pages/prof_classes.py",
@@ -43,10 +46,20 @@ def sidebar():
             label='Data Editor'
         )
         st.sidebar.page_link(
-            'pages/settings.py', 
-            label='Settings'
+            "pages/graphs.py",
+            label="Attendance Analytics"
         )
-
 
     else:
         st.sidebar.warning("Your account has no recognized role.")
+
+    # Global
+    st.sidebar.page_link(
+        'pages/settings.py', 
+        label='Settings'
+    )
+    st.sidebar.button(
+        "Logout",
+        on_click=logout,
+        type="primary"
+    )
