@@ -75,7 +75,7 @@ for index, section in enumerate(sections):
         st.write(f"{section["course_id"]}")
         st.caption(f"{section['semester']} {section['year']}")
         if st.button("View Class", type="primary", key=f"btn_{section["teaching_id"]}"):
-          st.switch_page("pages/class.py", query_params={"teachingID": f"{section["teaching_id"]}"})
+          st.switch_page("pages/data_editor.py", query_params={"teachingID": str(section["teaching_id"])})
 
 if(st.button("Create New Class", type="primary")):
   create_class_modal()

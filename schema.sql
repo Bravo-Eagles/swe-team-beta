@@ -77,6 +77,7 @@ WHERE is_cancelled = 0;
 CREATE TABLE IF NOT EXISTS enrolled(
     teaching_id INTEGER NOT NULL REFERENCES teaching(id),
     student_id INTEGER NOT NULL REFERENCES student(id),
+    enrolled_at TEXT DEFAULT NULL,
     PRIMARY KEY (teaching_id, student_id)
 );
 

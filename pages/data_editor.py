@@ -2,7 +2,13 @@
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 import streamlit as st
-
+from api.courses import (
+    get_teacher_id,
+    get_teaching_section,
+    get_class_roster,
+    create_and_enroll_student,
+)
+from src.passwords import require_role
 from api import attendance_api
 from src.sidebar import sidebar
 from src.style import setup_page
@@ -321,50 +327,100 @@ meeting_card = st.components.v2.component(
         }
     """
 )
-
-
 # --------------------------------------------------
-# PAGE
+# TEACHER PERMISSIONS AND CLASS SELECTION
 # --------------------------------------------------
 
+user = require_role(["TEACHER"])
 sidebar()
 
-st.title("Meeting and Student Editor", anchor = False)
-st.write("Review and update student attendance for a class meeting.")
+teacher_id = get_teacher_id(user["id"])
 
-
-# --------------------------------------------------
-# SELECT CLASS
-# --------------------------------------------------
-
-offerings = attendance_api.list_class_offerings()
-
-if not offerings:
-    st.info(
-        "No class offerings are available yet. "
-        "Set up classes, teaching assignments, and "
-        "student enrollments first."
-    )
+if teacher_id is None:
+    st.error("This account is not a teacher.")
     st.stop()
 
-offerings_by_id = {
-    offering["teaching_id"]: offering
-    for offering in offerings
-}
+raw_id = st.query_params.get("teachingID")
+section = None
 
-teaching_id = st.selectbox(
-    "Class",
-    options=list(offerings_by_id),
-    format_func=lambda offering_id: _offering_label(
-        offerings_by_id[offering_id]
-    ),
+if raw_id and raw_id.isdigit():
+    teaching_id = int(raw_id)
+    section = get_teaching_section(teaching_id, teacher_id)
+
+if section is None:
+    st.error("No class selected, or you don't teach this section.")
+
+    if st.button("Back to Classes"):
+        st.switch_page("pages/prof_classes.py")
+
+    st.stop()
+
+st.header(section["name"])
+
+st.caption(
+    f"{section['course_id']} · "
+    f"{section['semester']} {section['year']}"
 )
 
-
+if st.button("Back to Classes"):
+    st.switch_page("pages/prof_classes.py")
 # --------------------------------------------------
 # ADD CLASS MEETING
 # --------------------------------------------------
+# --------------------------------------------------
+# CLASS ROSTER
+# --------------------------------------------------
 
+roster = get_class_roster(teaching_id)
+
+with st.expander("Roster", expanded=False):
+    if roster:
+        for student in roster:
+            st.write(
+                f"{student['first_name']} {student['last_name']}"
+            )
+    else:
+        st.info("No students enrolled.")
+
+
+# --------------------------------------------------
+# ADD STUDENTS
+# --------------------------------------------------
+
+with st.expander("Add students"):
+    with st.form("add_student_form", clear_on_submit=True):
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            first_name = st.text_input("First name")
+
+        with col2:
+            last_name = st.text_input("Last name")
+
+        middle_name = st.text_input("Middle name (optional)")
+
+        add_student = st.form_submit_button(
+            "Add Student",
+            type="primary",
+        )
+
+    if add_student:
+        try:
+            create_and_enroll_student(
+                teaching_id,
+                teacher_id,
+                first_name,
+                middle_name,
+                last_name,
+            )
+
+        except ValueError as exc:
+            st.error(str(exc))
+
+        else:
+            st.toast("Student added successfully!", icon="✅")
+            st.rerun()
 with st.expander("Add a class meeting"):
 
     with st.form("add_class_meeting"):
