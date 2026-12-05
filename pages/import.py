@@ -30,7 +30,6 @@ sidebar()
 # Error catching for stage 3 needs improved
 # Stage 3 has no way to deal with multiple matches, so it just picks one. FIX THIS
 # Stage 3 add failsafe for database connection
-# Fix order of bitwiseFlag
 
 # Local Variables (Accessable across entire file)
 # Streamlit forgets on each pass of the script unless you use st.session_state
@@ -70,7 +69,7 @@ if "import_bitwiseFlag" not in streamlit.session_state:
 # 12 = End time exists
 # 13 = Rotate 90 
 # 14 = Rotate 180
-# 15 = Add spacer row (This puts a row )90
+# 15 = Add spacer row (This puts a row at the top of the spreadsheet)
 # 16 = Stage 2
 # 17 = Valid formatting
 # 18 = Seen '{'
@@ -365,8 +364,34 @@ elif bitwiseFlag & (1 << 5): # Stage 1 - Select data from spreadsheet and put it
     streamlit.dataframe(spreadsheet, key="import_dataframe", on_select=captureDataSelection, selection_mode=["multi-cell", "multi-column", "multi-row"])
 
     # Modifiers for the spreadsheet
-
-
+    with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="spreadsheetModifiers"): 
+        checkboxSpacerRow = streamlit.checkbox(label="Add spacer row to the top of the spreadsheet",key="checkboxSpacerRow")
+        rotateLeftButton = streamlit.button(label="↺", key="rotateLeftButton")
+        rotateRightButton = streamlit.button(label="↻", key="rotateRightButton")
+        if checkboxSpacerRow:
+            bitwiseFlag |= (1<<15)
+        else:
+            bitwiseFlag &= ~(1<<15)
+        if rotateLeftButton:
+            if (bitwiseFlag & (1<<13)) and (bitwiseFlag & (1<<14)): # 270 -> 180
+                bitwiseFlag &= ~(1<<13)
+            elif (bitwiseFlag & (1<<13)): # 90 -> 0 or 360
+                bitwiseFlag &= ~(1<<13)
+            elif (bitwiseFlag & (1<<14)): # 180 -> 90
+                bitwiseFlag |= (1<<13)
+                bitwiseFlag &= ~(1<<14)
+            elif not bitwiseFlag & (1<<13|1<<14): # 0 or 360 -> 270
+                bitwiseFlag |= (1<<13|1<<14)
+        if rotateRightButton:
+            if (bitwiseFlag & (1<<13)) and (bitwiseFlag & (1<<14)): # 270 -> 0 or 360 
+                bitwiseFlag &= ~(1<<13|1<<14)
+            elif (bitwiseFlag & (1<<13)): # 90 -> 180
+                bitwiseFlag &= ~(1<<13)
+                bitwiseFlag |= (1<<14)
+            elif (bitwiseFlag & (1<<14)): # 180 -> 270
+                bitwiseFlag |= (1<<13)
+            elif not bitwiseFlag & (1<<13|1<<14): # 0 or 360 -> 90
+                bitwiseFlag |= (1<<13)
 
     # Here starts the cell selection
     with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="card_dates"):
