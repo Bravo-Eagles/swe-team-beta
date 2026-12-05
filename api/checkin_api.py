@@ -36,6 +36,7 @@ def get_checkin_details(account_id, scheduled_id):
             WHERE student.account_id = ?
               AND scheduled.id = ?
               AND student.active = 1
+              AND enrolled.removed_at IS NULL
             """,
             (account_id, scheduled_id),
         ).fetchone()
@@ -72,6 +73,7 @@ def submit_checkin(account_id, scheduled_id, question, answer):
                 WHERE student.account_id = ?
                   AND scheduled.id = ?
                   AND student.active = 1
+                  AND enrolled.removed_at IS NULL
                 """,
                 (account_id, scheduled_id),
             ).fetchone()
