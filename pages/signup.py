@@ -94,14 +94,16 @@ with center:
                 # Came from a class invite link? Join that class now.
                 join_code = streamlit.session_state.pop("pending_join_code", None)
                 if join_code:
-                    join_class(account["id"], join_code, first_name, last_name)
+                    try:
+                        join_class(account["id"], join_code, first_name, last_name)
+                    except ValueError as e:
+                        streamlit.error(str(e))
                 classes = enrolled_classes(account["id"])
                 if classes:
                     streamlit.info("You're enrolled in: " + ", ".join(classes))
                 else:
                     streamlit.info(
-                        "Your email isn't on a class roster yet. Ask your professor "
-                        "to add it, and you'll be added automatically."
+                        "To join a class, open the invite link from your professor."
                     )
         else:
             streamlit.error("That email is already registered.")
