@@ -185,6 +185,17 @@ def list_students_for_session(
             AND attendance.scheduled_id = ?
             AND attendance.is_deleted = 0
         WHERE enrolled.teaching_id = ?
+            AND (
+                enrolled.enrolled_at IS NULL
+                OR datetime(enrolled.enrolled_at) <=
+                    datetime(scheduled.date || ' ' || scheduled.start_time)
+            )
+            AND (
+                enrolled.removed_at IS NULL
+                OR datetime(enrolled.removed_at) >=
+                    datetime(scheduled.date || ' ' || scheduled.end_time, '+15 minutes')
+                OR attendance.attendance_status IN ('Present', 'Absent')
+                )
         ORDER BY student.last_name, student.first_name, student.id
     """
     with closing(db.get_connection()) as conn:
@@ -239,7 +250,18 @@ def finalize_meeting_attendance(scheduled_id: int) -> int:
                      is_deleted, attendance_status)
                 SELECT ?, enrolled.student_id, ?, 0, 'Absent'
                 FROM enrolled
+                JOIN scheduled ON scheduled.id = ?
                 WHERE enrolled.teaching_id = ?
+                  AND (
+                      enrolled.enrolled_at IS NULL
+                      OR datetime(enrolled.enrolled_at) <=
+                         datetime(scheduled.date || ' ' || scheduled.start_time)
+                    )
+                    AND (
+                            enrolled.removed_at IS NULL
+                            OR datetime(enrolled.removed_at) >=
+                                datetime(scheduled.date || ' ' || scheduled.end_time, '+15 minutes')
+                        )
                 ON CONFLICT (scheduled_id, student_id)
                 DO UPDATE SET
                     check_in_time = excluded.check_in_time,
@@ -251,6 +273,7 @@ def finalize_meeting_attendance(scheduled_id: int) -> int:
                 (
                     scheduled_id,
                     meeting_end.isoformat(sep=" "),
+                    scheduled_id, #needed for new JOIN
                     meeting["teaching_id"],
                 ),
             )
@@ -420,9 +443,8 @@ def save_attendance_records(
                         )
             enrolled_student_ids = {
                 row["student_id"]
-                for row in conn.execute(
-                    "SELECT student_id FROM enrolled WHERE teaching_id = ?",
-                    (session["teaching_id"],),
+                for row in  list_students_for_session(
+                    session["teaching_id"], scheduled_id
                 )
             }
 

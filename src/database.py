@@ -44,6 +44,21 @@ def init_db():
             if "question" not in scheduled_columns:
                 conn.execute("ALTER TABLE scheduled ADD COLUMN question TEXT")
 
+        teaching_exists = conn.execute("""
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'teaching'
+        """).fetchone()
+
+        if teaching_exists:
+            teaching_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(teaching)")
+            }
+
+            # Must run before the schema below, which indexes teaching.join_code.
+            if "join_code" not in teaching_columns:
+                conn.execute("ALTER TABLE teaching ADD COLUMN join_code TEXT")
+
         # Remove the old unrestricted unique index.
         existing_index = conn.execute("""
             SELECT sql FROM sqlite_master
@@ -74,7 +89,22 @@ def init_db():
                 ADD COLUMN attendance_status TEXT NOT NULL DEFAULT 'Present'
                 CHECK (attendance_status IN ('Present', 'Absent', 'Not recorded'))
             """)
+        # Migrate older enrollment tables.
+        enrolled_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(enrolled)")
+        }
 
+        if "enrolled_at" not in enrolled_columns:
+            conn.execute("""
+                ALTER TABLE enrolled
+                ADD COLUMN enrolled_at TEXT DEFAULT NULL
+            """)
+        if "removed_at" not in enrolled_columns:
+            conn.execute("""
+                ALTER TABLE enrolled
+                ADD COLUMN removed_at TEXT DEFAULT NULL
+            """)
         conn.commit()
 
     finally:

@@ -56,8 +56,14 @@ CREATE TABLE IF NOT EXISTS teaching(
     teacher_id BIGINT NOT NULL REFERENCES teacher(id),
     class_id BIGINT NOT NULL REFERENCES class(id),
     semester VARCHAR(8) NOT NULL,
-    year INT NOT NULL
+    year INT NOT NULL,
+    join_code TEXT -- Secret code in the class invite link. Null = link turned off
 );
+
+-- Each invite code opens exactly one class
+CREATE UNIQUE INDEX IF NOT EXISTS unique_teaching_join_code
+ON teaching (join_code)
+WHERE join_code IS NOT NULL;
 
 -- When a class is scheduled to be taught
 CREATE TABLE IF NOT EXISTS scheduled(
@@ -77,6 +83,8 @@ WHERE is_cancelled = 0;
 CREATE TABLE IF NOT EXISTS enrolled(
     teaching_id INTEGER NOT NULL REFERENCES teaching(id),
     student_id INTEGER NOT NULL REFERENCES student(id),
+    enrolled_at TEXT DEFAULT NULL,    
+    removed_at TEXT DEFAULT NULL,
     PRIMARY KEY (teaching_id, student_id)
 );
 

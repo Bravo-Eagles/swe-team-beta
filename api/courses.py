@@ -1,4 +1,6 @@
 import sqlite3
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from src import database as db
 
 def create_class(class_name, course_ID):
@@ -91,7 +93,8 @@ def get_class_roster(teaching_id):
     query = """SELECT s.id, s.first_name, s.middle_name, s.last_name, s.active
                FROM student s
                JOIN enrolled e ON e.student_id = s.id
-               WHERE e.teaching_id = ?
+              WHERE e.teaching_id = ?
+               AND e.removed_at IS NULL
                ORDER BY s.last_name, s.first_name"""
     try:
         with db.get_connection() as conn:
@@ -103,7 +106,7 @@ def get_class_roster(teaching_id):
 
 def get_teaching_section(teaching_id, teacher_id):
     #Accepts in a teachingID and teacherID and validates that the teacher owns that section.
-    query = """SELECT t.id AS teaching_id, t.semester, t.year,
+    query = """SELECT t.id AS teaching_id, t.semester, t.year, t.join_code,
                       c.name, c.course_id
                FROM teaching t
                JOIN class c ON c.id = t.class_id
@@ -183,3 +186,110 @@ def add_students_to_section(teaching_id, student_ids):
                 (teaching_id, sid),
             ).rowcount
     return added
+def create_and_enroll_student(
+    teaching_id, teacher_id, first_name, middle_name, last_name
+):
+    """Create or find a student and enroll them in a class."""
+
+    first_name = first_name.strip()
+    middle_name = (middle_name or "").strip() or None
+    last_name = last_name.strip()
+
+    if not first_name or not last_name:
+        raise ValueError("First and last names are required.")
+
+    if any(len(name) > 70 for name in
+           (first_name, middle_name or "", last_name)):
+        raise ValueError("Names cannot exceed 70 characters.")
+
+    enrolled_at = datetime.now(
+        ZoneInfo("America/New_York")
+    ).replace(tzinfo=None).isoformat(sep=" ", timespec="seconds")
+
+    with db.get_connection() as conn:
+
+        # Verify professor owns the class.
+        section = conn.execute(
+            """
+            SELECT id FROM teaching
+            WHERE id = ? AND teacher_id = ?
+            """,
+            (teaching_id, teacher_id),
+        ).fetchone()
+
+        if section is None:
+            raise ValueError("You do not teach this class.")
+
+        # Check for an existing student.
+        matches = conn.execute(
+            """
+            SELECT id FROM student
+            WHERE first_name = ? COLLATE NOCASE
+              AND last_name = ? COLLATE NOCASE
+              AND COALESCE(middle_name, '') = ? COLLATE NOCASE
+            """,
+            (first_name, last_name, middle_name or ""),
+        ).fetchall()
+
+        if len(matches) > 1:
+            raise ValueError("Multiple students match this name.")
+
+        if matches:
+            student_id = matches[0]["id"]
+        else:
+            student_id = conn.execute(
+                """
+                INSERT INTO student
+                    (first_name, middle_name, last_name, active)
+                VALUES (?, ?, ?, 0)
+                """,
+                (first_name, middle_name, last_name),
+            ).lastrowid
+
+        # Enroll the student with the current timestamp.
+        added = conn.execute(
+            """
+            INSERT OR IGNORE INTO enrolled
+                (teaching_id, student_id, enrolled_at)
+            VALUES (?, ?, ?)
+            """,
+            (teaching_id, student_id, enrolled_at),
+        ).rowcount
+
+        if not added:
+            raise ValueError(
+                "This student is already enrolled in this class."
+            )
+
+        return student_id
+
+def remove_student_from_section(teaching_id, teacher_id, student_id):
+    """Remove a student while preserving attendance history."""
+
+    removed_at = datetime.now(
+        ZoneInfo("America/New_York")
+    ).replace(tzinfo=None).isoformat(
+        sep=" ", timespec="seconds"
+    )
+
+    with db.get_connection() as conn:
+        removed = conn.execute(
+            """
+            UPDATE enrolled
+            SET removed_at = ?
+            WHERE teaching_id = ?
+              AND student_id = ?
+              AND removed_at IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM teaching
+                  WHERE id = enrolled.teaching_id
+                    AND teacher_id = ?
+              )
+            """,
+            (removed_at, teaching_id, student_id, teacher_id),
+        ).rowcount
+
+        if not removed:
+            raise ValueError(
+                "Unable to remove student from this class."
+            )

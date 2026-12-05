@@ -77,6 +77,7 @@ def find_nfc_scheduled_id(uid: str, account_id: int):
             WHERE nfc_tag.uid = ?
               AND student.account_id = ?
               AND student.active = 1
+              AND enrolled.removed_at IS NULL
               AND scheduled.date = ?
               AND scheduled.start_time <= ?
             ORDER BY scheduled.start_time DESC
