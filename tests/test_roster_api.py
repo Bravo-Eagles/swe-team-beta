@@ -8,7 +8,7 @@ from api import roster_api
 from src import database
 
 
-class RosterApiTests(unittest.TestCase):
+class InviteLinkTests(unittest.TestCase):
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -38,68 +38,6 @@ class RosterApiTests(unittest.TestCase):
                 "INSERT INTO accounts (email, password_hash) VALUES (?, 'x')", (email,)
             ).lastrowid
 
-    def test_parse_roster_reads_names_emails_and_reports_problems(self):
-        students, problems = roster_api.parse_roster(
-            "Jane Doe, JDoe1@Kent.edu\n"
-            "jsmith2@kent.edu John Q Smith\n"
-            "\n"
-            "Prince, prince@kent.edu\n"
-            "no email here\n"
-            "Jane D, jdoe1@kent.edu\n"
-        )
-        self.assertEqual(students, [
-            ("Jane", None, "Doe", "jdoe1@kent.edu"),
-            ("John", "Q", "Smith", "jsmith2@kent.edu"),
-        ])
-        self.assertEqual(len(problems), 3)
-
-    def test_roster_first_then_sign_up_links_the_student(self):
-        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
-        counts = roster_api.add_roster_students(1, 40, students)
-        self.assertEqual(counts, {"enrolled": 1, "already_enrolled": 0, "linked": 0})
-        self.assertEqual(self.query("SELECT account_id, active FROM student"), [(None, 0)])
-
-        account_id = self.add_account("jdoe1@kent.edu")
-        self.assertTrue(roster_api.link_account_to_roster(account_id, " JDoe1@Kent.edu "))
-        self.assertEqual(self.query("SELECT account_id, active FROM student"), [(account_id, 1)])
-        self.assertEqual(roster_api.enrolled_classes(account_id), ["Software Engineering (CS 33901)"])
-        # Linking again (or another login) can't take over the roster entry
-        self.assertFalse(roster_api.link_account_to_roster(account_id, "jdoe1@kent.edu"))
-
-    def test_sign_up_first_then_roster_links_right_away(self):
-        account_id = self.add_account("jdoe1@kent.edu")
-        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
-        counts = roster_api.add_roster_students(1, 40, students)
-        self.assertEqual(counts["linked"], 1)
-        self.assertEqual(self.query("SELECT account_id, active FROM student"), [(account_id, 1)])
-
-    def test_adding_twice_does_not_duplicate(self):
-        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
-        roster_api.add_roster_students(1, 40, students)
-        counts = roster_api.add_roster_students(1, 40, students)
-        self.assertEqual(counts, {"enrolled": 0, "already_enrolled": 1, "linked": 0})
-        self.assertEqual(self.query("SELECT COUNT(*) FROM student"), [(1,)])
-
-    def test_reuses_a_linked_student_who_has_no_email_yet(self):
-        account_id = self.add_account("jdoe1@kent.edu")
-        with closing(database.get_connection()) as conn, conn:
-            conn.execute(
-                "INSERT INTO student (first_name, last_name, account_id, active) VALUES ('Jane', 'D', ?, 1)",
-                (account_id,),
-            )
-        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
-        roster_api.add_roster_students(1, 40, students)
-        self.assertEqual(
-            self.query("SELECT email, account_id FROM student"),
-            [("jdoe1@kent.edu", account_id)],
-        )
-
-    def test_only_the_classes_teacher_can_add_students(self):
-        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
-        with self.assertRaisesRegex(ValueError, "do not teach"):
-            roster_api.add_roster_students(2, 40, students)
-        self.assertEqual(self.query("SELECT COUNT(*) FROM student"), [(0,)])
-
     def test_invite_link_only_for_the_classes_teacher(self):
         with self.assertRaisesRegex(ValueError, "do not teach"):
             roster_api.get_join_code(2, 40)
@@ -124,18 +62,26 @@ class RosterApiTests(unittest.TestCase):
         roster_api.join_class(account_id, code, "Jane", "Doe")
         roster_api.join_class(account_id, code, "Jane", "Doe")  # twice is harmless
         self.assertEqual(
-            self.query("SELECT first_name, email, account_id, active FROM student"),
-            [("Jane", "jdoe1@kent.edu", account_id, 1)],
+            self.query("SELECT first_name, last_name, account_id, active FROM student"),
+            [("Jane", "Doe", account_id, 1)],
         )
         self.assertEqual(roster_api.enrolled_classes(account_id), ["Software Engineering (CS 33901)"])
 
-    def test_joining_by_link_uses_the_email_roster_entry(self):
-        students, _ = roster_api.parse_roster("Jane Doe, jdoe1@kent.edu")
-        roster_api.add_roster_students(1, 40, students)
+    def test_joining_records_when_the_student_enrolled(self):
         account_id = self.add_account("jdoe1@kent.edu")
-        roster_api.join_class(account_id, roster_api.get_join_code(1, 40))  # no name needed
-        self.assertEqual(self.query("SELECT COUNT(*) FROM student"), [(1,)])
-        self.assertEqual(self.query("SELECT account_id, active FROM student"), [(account_id, 1)])
+        roster_api.join_class(account_id, roster_api.get_join_code(1, 40), "Jane", "Doe")
+        [(enrolled_at,)] = self.query("SELECT enrolled_at FROM enrolled")
+        self.assertIsNotNone(enrolled_at)
+
+    def test_removed_student_cannot_rejoin_with_the_link(self):
+        code = roster_api.get_join_code(1, 40)
+        account_id = self.add_account("jdoe1@kent.edu")
+        roster_api.join_class(account_id, code, "Jane", "Doe")
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute("UPDATE enrolled SET removed_at = '2026-12-01 10:00:00'")
+        with self.assertRaisesRegex(ValueError, "removed from this class"):
+            roster_api.join_class(account_id, code)
+        self.assertEqual(roster_api.enrolled_classes(account_id), [])
 
 if __name__ == "__main__":
     unittest.main()
