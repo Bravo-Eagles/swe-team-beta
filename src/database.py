@@ -74,7 +74,7 @@ def init_db():
                 ADD COLUMN attendance_status TEXT NOT NULL DEFAULT 'Present'
                 CHECK (attendance_status IN ('Present', 'Absent', 'Not recorded'))
             """)
-  # Migrate older enrollment tables.
+        # Migrate older enrollment tables.
         enrolled_columns = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(enrolled)")
@@ -85,7 +85,11 @@ def init_db():
                 ALTER TABLE enrolled
                 ADD COLUMN enrolled_at TEXT DEFAULT NULL
             """)
-
+        if "removed_at" not in enrolled_columns:
+            conn.execute("""
+                ALTER TABLE enrolled
+                ADD COLUMN removed_at TEXT DEFAULT NULL
+            """)
         conn.commit()
 
     finally:

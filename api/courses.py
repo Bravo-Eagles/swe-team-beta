@@ -93,7 +93,8 @@ def get_class_roster(teaching_id):
     query = """SELECT s.id, s.first_name, s.middle_name, s.last_name, s.active
                FROM student s
                JOIN enrolled e ON e.student_id = s.id
-               WHERE e.teaching_id = ?
+              WHERE e.teaching_id = ?
+               AND e.removed_at IS NULL
                ORDER BY s.last_name, s.first_name"""
     try:
         with db.get_connection() as conn:
@@ -261,3 +262,34 @@ def create_and_enroll_student(
             )
 
         return student_id
+
+def remove_student_from_section(teaching_id, teacher_id, student_id):
+    """Remove a student while preserving attendance history."""
+
+    removed_at = datetime.now(
+        ZoneInfo("America/New_York")
+    ).replace(tzinfo=None).isoformat(
+        sep=" ", timespec="seconds"
+    )
+
+    with db.get_connection() as conn:
+        removed = conn.execute(
+            """
+            UPDATE enrolled
+            SET removed_at = ?
+            WHERE teaching_id = ?
+              AND student_id = ?
+              AND removed_at IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM teaching
+                  WHERE id = enrolled.teaching_id
+                    AND teacher_id = ?
+              )
+            """,
+            (removed_at, teaching_id, student_id, teacher_id),
+        ).rowcount
+
+        if not removed:
+            raise ValueError(
+                "Unable to remove student from this class."
+            )

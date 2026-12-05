@@ -7,7 +7,17 @@ from api.courses import (
     get_teaching_section,
     get_class_roster,
     create_and_enroll_student,
+    remove_student_from_section,
 )
+from api.exit_slip_api import (
+    DEFAULT_QUESTION,
+    MAX_QUESTION_LENGTH,
+    get_meeting_question,
+    list_teacher_responses,
+    set_meeting_question,
+)
+from src.ai_summary import summarize_responses
+from requests import RequestException
 from src.passwords import require_role
 from api import attendance_api
 from src.sidebar import sidebar
@@ -376,18 +386,113 @@ roster = get_class_roster(teaching_id)
 with st.expander("Roster", expanded=False):
     if roster:
         for student in roster:
-            st.write(
-                f"{student['first_name']} {student['last_name']}"
-            )
+            st.write(" ".join(filter(None, [student["first_name"],student["middle_name"],student["last_name"]])))
+
     else:
         st.info("No students enrolled.")
 
+# --------------------------------------------------
+# REMOVE STUDENT
+# --------------------------------------------------
+# --------------------------------------------------
+# REMOVE STUDENT
+# --------------------------------------------------
+
+st.html("""
+<style>
+.st-key-remove_student_button button {
+    border: 1px solid #DC2626 !important;
+    background-color: transparent !important;
+}
+
+.st-key-remove_student_button button p,
+.st-key-remove_student_button button span {
+    color: #DC2626 !important;
+}
+
+.st-key-remove_student_button button:hover {
+    background-color: #FEE2E2 !important;
+}
+</style>
+""")
+
+
+@st.dialog("Remove Student", width="small")
+def remove_student_dialog():
+
+    student_names = {
+        student["id"]: " ".join(filter(None, [
+            student["first_name"],
+            student["middle_name"],
+            student["last_name"]
+        ]))
+        for student in roster
+    }
+
+    selected_student = st.selectbox(
+        "Select a student",
+        options=list(student_names.keys()),
+        format_func=lambda sid: student_names[sid],
+        index=None,
+        placeholder="Choose a student",
+    )
+
+    st.caption(
+        "The student will be removed from current and "
+        "future meetings. Previous attendance records "
+        "will be preserved."
+    )
+
+    st.divider()
+
+    cancel_col, confirm_col = st.columns(2)
+
+    with cancel_col:
+        if st.button("Cancel", width="stretch"):
+            st.rerun()
+
+    with confirm_col:
+        if st.button(
+            "Remove Student",
+            type="primary",
+            width="stretch",
+            disabled=selected_student is None,
+        ):
+            try:
+                remove_student_from_section(
+                    teaching_id,
+                    teacher_id,
+                    selected_student,
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.session_state[
+                    f"student_removed_{teaching_id}"
+                ] = True
+                st.rerun()
+
+
+if st.button(
+    "Remove Student",
+    icon=":material/delete:",
+    key="remove_student_button",
+    disabled=not roster,
+):
+    remove_student_dialog()
+
+if st.session_state.pop(
+    f"student_removed_{teaching_id}", False
+):
+    st.success("Student removed successfully!", icon="✅")
 
 # --------------------------------------------------
 # ADD STUDENTS
 # --------------------------------------------------
+add_student_col, add_meeting_col = st.columns(2)
 
-with st.expander("Add students"):
+with add_student_col.expander("Add students"):
+
     with st.form("add_student_form", clear_on_submit=True):
 
         col1, col2 = st.columns(2)
@@ -419,9 +524,11 @@ with st.expander("Add students"):
             st.error(str(exc))
 
         else:
-            st.toast("Student added successfully!", icon="✅")
+            st.session_state["student_added_success"] = True
             st.rerun()
-with st.expander("Add a class meeting"):
+    if st.session_state.pop("student_added_success", False):
+        st.success("Student added successfully!", icon="✅")
+with add_meeting_col.expander("Add a class meeting"):
 
     with st.form("add_class_meeting"):
 
@@ -545,14 +652,6 @@ with st.container(border=True):
     </div>
     """)
 
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric("Upcoming", len(upcoming))
-    col2.metric("Ongoing", len(ongoing))
-    col3.metric("Completed", len(completed))
-
-    st.caption("Click a meeting to select or unselect it.")
-
     # Scrollable calendar-style meeting list.
     with st.container(height=380, border=True):
 
@@ -637,7 +736,7 @@ if meeting_status == "Upcoming":
                 st.success("Class meeting updated!")
                 st.rerun()
 
-    
+
     if st.button(
         "Delete Selected Meeting",
         key=f"delete_meeting_{scheduled_id}",
@@ -657,6 +756,237 @@ elif meeting_status == "In progress":
         "This meeting is currently in progress. "
         "Its date and time cannot be changed."
     )
+# --------------------------------------------------
+# ATTENDANCE SUMMARY
+# --------------------------------------------------
+
+attendance_api.finalize_meeting_attendance(scheduled_id)
+
+students = attendance_api.list_students_for_session(
+    teaching_id,
+    scheduled_id,
+)
+if meeting_status in ("In progress", "Past"):
+    st.subheader("Attendance Summary")
+
+    present = sum(
+        r["attendance_status"] == "Present"
+        for r in students
+    )
+
+    absent = sum(
+        r["attendance_status"] == "Absent"
+        for r in students
+    )
+
+    not_recorded = sum(
+        r["attendance_status"] == "Not recorded"
+        for r in students
+    )
+
+
+
+    total = len(students)
+
+    present_pct = present / total * 100 if total else 0
+    absent_pct = absent / total * 100 if total else 0
+    not_recorded_pct = not_recorded / total * 100 if total else 0
+
+    st.html(f"""
+    <div style="
+           background-color: #FFFFFF;
+           border: 1px solid #D5CEBB;
+           border-radius: 12px;
+           padding: 18px 24px;
+    ">
+        <div style="
+            display: flex;
+            justify-content: space-around;
+            text-align: center;
+            gap: 16px;
+        ">
+            <div style="color: #218644;">
+                <div style="font-size: 32px;">✓</div>
+                <div style="font-size: 30px; font-weight: bold;">
+                    {present}
+                </div>
+                <div>Present</div>
+            </div>
+
+            <div style="color: #DC2626;">
+                <div style="font-size: 32px;">✕</div>
+                <div style="font-size: 30px; font-weight: bold;">
+                    {absent}
+                </div>
+                <div>Absent</div>
+            </div>
+
+            <div style="color: #A67C00;">
+                <div style="font-size: 32px;">◷</div>
+                <div style="font-size: 30px; font-weight: bold;">
+                    {not_recorded}
+                </div>
+                <div>Not recorded</div>
+            </div>
+        </div>
+
+        <div style="
+            display: flex;
+            height: 9px;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #E0E0E0;
+            margin-top: 20px;
+        ">
+            <div style="width: {present_pct}%; background: #218644;"></div>
+            <div style="width: {absent_pct}%; background: #DC2626;"></div>
+            <div style="width: {not_recorded_pct}%; background: #D4A017;"></div>
+        </div>
+
+        <div style="
+            text-align: center;
+            color: #596B80;
+            font-size: 14px;
+            margin-top: 10px;
+        ">
+            {total} students for this meeting
+        </div>
+    </div>
+    """)
+
+# --------------------------------------------------
+# EXIT SLIP QUESTION
+# --------------------------------------------------
+if meeting_status in ("Upcoming", "In progress"):
+    with st.expander("Exit Slip Question"):
+
+        current_question = get_meeting_question(scheduled_id)
+        existing_responses = list_teacher_responses(
+            user["id"], scheduled_id
+        )
+
+        question_locked = bool(existing_responses)
+
+        if question_locked:
+            st.info(
+                "The exit slip question cannot be changed "
+                "because students have already submitted responses."
+            )
+        with st.form(f"question_form_{scheduled_id}"):
+
+            new_question = st.text_input(
+                "Question students answer when they check in",
+                value="" if current_question == DEFAULT_QUESTION
+                else current_question,
+                placeholder=DEFAULT_QUESTION,
+                max_chars=MAX_QUESTION_LENGTH,
+                key=f"question_input_{scheduled_id}",
+                disabled=question_locked,
+            )
+
+            st.caption("Leave it empty to use the default question.")
+
+            save_question = st.form_submit_button("Save question", disabled=question_locked, )
+
+        if save_question:
+            try:
+                set_meeting_question(
+                    user["id"],
+                    scheduled_id,
+                    new_question,
+                )
+
+            except ValueError as e:
+                st.error(str(e))
+
+            else:
+                st.success(
+                    "Question saved. Students will see it "
+                    "when they check in."
+                )
+
+
+if meeting_status in ("In progress", "Past"):
+
+    st.html("""
+    <style>
+    .st-key-exit_slip_responses [data-testid="stExpander"] details {
+        border: 2px solid #DC2626 !important;
+        border-radius: 12px;
+    }
+    </style>
+    """)
+
+    with st.container(key="exit_slip_responses"), st.expander("Exit Slip Responses"):
+
+        responses = list_teacher_responses(
+            user["id"], scheduled_id
+        )
+
+        st.write(f"Total submissions: {len(responses)}")
+
+        if st.toggle(
+            "Show submitted responses",
+            key=f"show_resp_{scheduled_id}",
+        ):
+            for index, response in enumerate(responses, start=1):
+                with st.container(border=True):
+                    st.markdown(f"**Response {index}**")
+                    st.write("Question:", response["question"])
+                    st.write("Answer:", response["answer"])
+
+        if meeting_status == "Past":
+
+            st.divider()
+            st.subheader("AI Summary")
+
+            st.caption(
+                "Responses are sent to the configured AI service "
+                "only when you click the button."
+            )
+
+            summary_key = f"exit_slip_summary_{user['id']}_{scheduled_id}"
+
+            snapshot = tuple(
+                (r["id"], r["question"], r["answer"], r["submitted_at"])
+                for r in responses
+            )
+
+            saved_summary = st.session_state.get(summary_key)
+
+            if st.button(
+                "Generate AI summary",
+                disabled=not responses,
+                key=f"generate_summary_{scheduled_id}",
+            ):
+                try:
+                    with st.spinner("Summarizing student responses..."):
+                        summary = summarize_responses(responses)
+
+                except RequestException:
+                    st.error("The AI service could not complete the request.")
+
+                except (ValueError, KeyError, IndexError, TypeError):
+                    st.error("Check the server's AI configuration.")
+
+                else:
+                    saved_summary = {
+                        "text": summary,
+                        "snapshot": snapshot,
+                    }
+                    st.session_state[summary_key] = saved_summary
+
+            if saved_summary:
+                if saved_summary["snapshot"] != snapshot:
+                    st.info(
+                        "Responses have changed. Generate a new summary."
+                    )
+
+                st.markdown(saved_summary["text"])
+                st.caption("AI-generated. Review against original responses.")
+
+            elif not responses:
+                st.info("No responses have been submitted yet.")
 # Only completed meetings can have their attendance edited.
 # This prevents changes while students can still check in.
 if meeting_status != "Past":
@@ -667,11 +997,6 @@ if meeting_status != "Past":
 # --------------------------------------------------
 # STUDENT ATTENDANCE EDITOR
 # --------------------------------------------------
-attendance_api.finalize_meeting_attendance(scheduled_id)
-students = attendance_api.list_students_for_session(
-    teaching_id,
-    scheduled_id,
-)
 
 st.subheader("Attendance Record")
 
@@ -805,12 +1130,13 @@ else:
 st.caption(
     f"{len(students)} enrolled student(s)"
 )
-
+if st.session_state.pop("attendance_saved_success", False):
+    st.success("Attendance successfully saved!", icon="✅")
 if st.button(
     "Save Attendance",
     type="primary",
     width="stretch",
-    
+
 ):
 
 
@@ -852,6 +1178,7 @@ if st.button(
         # Reload saved attendance from the database.
         del st.session_state[state_key]
 
-        st.toast("Attendance updated successfully!", icon="✅")
+        st.session_state["attendance_saved_success"] = True
+
 
         st.rerun()
