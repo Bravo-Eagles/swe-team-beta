@@ -5,10 +5,8 @@ from api.courses import get_class_roster, get_teacher_id, get_teaching_section, 
 from api.attendance_api  import ( create_scheduled_session, list_scheduled_sessions, list_students_for_session, finalize_meeting_attendance)
 
 from datetime import time, datetime
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 from src.sidebar import sidebar
-from api.roster_api import add_roster_students, get_join_code, parse_roster, turn_off_join_link
 from api.exit_slip_api import (
     DEFAULT_QUESTION,
     MAX_QUESTION_LENGTH,
@@ -50,43 +48,12 @@ if section is None:
 st.header(section["name"])
 st.caption(f"{section['course_id']} · {section['semester']} {section['year']}")
 
-# Show the result of the last action (set before st.rerun()), then forget it
-flash = st.session_state.pop("flash", None)
-if flash:
-    st.success(flash)
-
-# Invite link: students open it, sign up or log in, and are enrolled automatically
-with st.expander("Invite link", expanded=True):
-    if section["join_code"]:
-        url = urlsplit(st.context.url or "")
-        site = f"{url.scheme}://{url.netloc}" if url.netloc else ""
-        st.code(f"{site}/join?code={section['join_code']}", language=None)
-        st.caption(
-            "Share this link with your class, e.g. in a Canvas announcement. "
-            "Anyone with it can join, so turn it off once everyone is in."
-        )
-        new_col, off_col = st.columns(2)
-        if new_col.button("New link", help="The current link stops working."):
-            get_join_code(user["id"], teaching_id, new=True)
-            st.session_state["flash"] = "Made a new invite link. The old one no longer works."
-            st.rerun()
-        if off_col.button("Turn off link"):
-            turn_off_join_link(user["id"], teaching_id)
-            st.session_state["flash"] = "Invite link turned off."
-            st.rerun()
-    else:
-        st.caption("Create a link your students can use to join this class themselves.")
-        if st.button("Create invite link", type="primary"):
-            get_join_code(user["id"], teaching_id)
-            st.rerun()
-
 # Roster
 roster = get_class_roster(teaching_id)
 with st.expander("Roster", expanded=True):
     if roster:
         for student in roster:
-            waiting = "" if student["active"] else " · not signed up yet"
-            st.write(f"{student['first_name']} {student['last_name']}{waiting}")
+            st.write(f"{student['first_name']} {student['last_name']}")
     else:
         st.info("No students enrolled.")
 
@@ -114,35 +81,6 @@ with st.expander("Add students"):
         st.session_state.pop("add_student_search", None)
         st.session_state["flash"] = f"Added {count} student{'s' if count != 1 else ''}."
         st.rerun()
-
-    st.divider()
-    st.markdown("**Add by email**")
-    st.caption(
-        "One student per line, e.g. `Lelouch Lamperouge, llamper1@kent.edu`. "
-        "Students who haven't signed up yet are linked when they sign up with that email."
-    )
-    roster_text = st.text_area("Names and emails", key="roster_text", height=150)
-    if st.button("Add to roster"):
-        students, problems = parse_roster(roster_text)
-        for problem in problems:
-            st.warning(f"Skipped: {problem}")
-        if students:
-            try:
-                counts = add_roster_students(user["id"], teaching_id, students)
-            except ValueError as e:
-                st.error(str(e))
-            else:
-                message = f"Added {counts['enrolled']} to the roster"
-                if counts["already_enrolled"]:
-                    message += f", {counts['already_enrolled']} already enrolled"
-                if counts["linked"]:
-                    message += f", {counts['linked']} linked to an existing account"
-                if problems:
-                    st.success(message + ".")
-                else:
-                    st.session_state.pop("roster_text", None)
-                    st.session_state["flash"] = message + "."
-                    st.rerun()
 
 #Get Attendance Information from all scheduled groups of the class
 scheduled_sessions = list_scheduled_sessions(teaching_id)
