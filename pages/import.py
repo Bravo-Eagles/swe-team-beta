@@ -34,7 +34,8 @@ sidebar()
 # Local Variables (Accessable across entire file)
 # Streamlit forgets on each pass of the script unless you use st.session_state
 if "import_bitwiseFlag" not in streamlit.session_state:
-    streamlit.session_state.import_spreadsheet = pandas.DataFrame()
+    streamlit.session_state.import_origSpreadsheet = pandas.DataFrame()
+    streamlit.session_state.import_modSpreadsheet = pandas.DataFrame()
     streamlit.session_state.import_presentString = pandas.DataFrame() # Character(s) that marks student as present
     streamlit.session_state.import_absentString = pandas.DataFrame() # Character(s) that marks student as absent
     streamlit.session_state.import_dateRange = pandas.DataFrame() # Stores the cell range that contains dates
@@ -69,7 +70,7 @@ if "import_bitwiseFlag" not in streamlit.session_state:
 # 12 = End time exists
 # 13 = Rotate 90 
 # 14 = Rotate 180
-# 15 = Add spacer row (This puts a row at the top of the spreadsheet)
+# 15 = Remove first row
 # 16 = Stage 2
 # 17 = Valid formatting
 # 18 = Seen '{'
@@ -81,7 +82,8 @@ if "import_bitwiseFlag" not in streamlit.session_state:
 
 
 # Local Variable Alias
-spreadsheet = streamlit.session_state.import_spreadsheet
+origSpreadsheet = streamlit.session_state.import_origSpreadsheet
+modSpreadsheet = streamlit.session_state.import_modSpreadsheet
 presentString = streamlit.session_state.import_presentString
 absentString = streamlit.session_state.import_absentString
 dateRange: pandas.DataFrame = streamlit.session_state.import_dateRange
@@ -253,7 +255,8 @@ def parse_import_time(value):
 
 # Saves local variables back into streamlit session_state
 def save():
-    streamlit.session_state.import_spreadsheet = spreadsheet
+    streamlit.session_state.import_origSpreadsheet = origSpreadsheet
+    streamlit.session_state.import_modSpreadsheet = modSpreadsheet
     streamlit.session_state.import_presentString = presentString
     streamlit.session_state.import_absentString = absentString
     streamlit.session_state.import_dateRange = dateRange
@@ -275,9 +278,10 @@ def back():
     global bitwiseFlag, startTimeRange, endTimeRange
     if bitwiseFlag & (1 << 5): # Stage 1 -> Stage 0
         bitwiseFlag = 0
-        del (streamlit.session_state.import_dataframe, streamlit.session_state.import_spreadsheet,
+        del (streamlit.session_state.import_dataframe, streamlit.session_state.import_origSpreadsheet,
              streamlit.session_state.import_dateRange, streamlit.session_state.import_nameRange,
-             streamlit.session_state.import_presentString, streamlit.session_state.import_absentString)
+             streamlit.session_state.import_presentString, streamlit.session_state.import_absentString,
+             streamlit.session_state.import_modSpreadsheet)
     elif bitwiseFlag & (1 << 16): # Stage 2 -> Stage 1
         del (streamlit.session_state.import_nameFormatOrder, streamlit.session_state.import_dateFormatOrder)
         bitwiseFlag &= ~((1<<6)|(1<<7)|(1<<8)|(1<<9)|(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<14)|(1<<15)|(1<<16)) # Pos 5-16 are set to 0,
@@ -342,13 +346,13 @@ if not (bitwiseFlag & 1): # If file hasn't been uploaded
             user_file_ext = file.name.split('.')[-1].lower()
             print(f"streamlit file: {file.name}\nstreamlit file ext: {user_file_ext}")
             if 'xlsx' in user_file_ext:
-                spreadsheet = pandas.read_excel(file) # Requires openpyxl installed
+                origSpreadsheet = pandas.read_excel(file, header=None) # Requires openpyxl installed
                 bitwiseFlag |= (1 << 1) | (1 << 2) # Received XLSX
             elif 'csv' in user_file_ext:
-                spreadsheet = pandas.read_csv(file)
+                origSpreadsheet = pandas.read_csv(file, header=None)
                 bitwiseFlag |= (1 << 1) | (1 << 3) # Received CSV
             elif 'ods' in user_file_ext:
-                spreadsheet = pandas.read_excel(file, engine="odf") # Requies odfpy installed
+                origSpreadsheet = pandas.read_excel(file, engine="odf", header=None) # Requies odfpy installed
                 bitwiseFlag |= (1 << 1) | (1 << 4) # Received ODS
             else:
                 print(f"\nAcceptable document types: csv, ods, xlsx\nUnknown document type: {user_file_ext}\nBitwise: {bin(bitwiseFlag)}")
@@ -359,13 +363,14 @@ if not (bitwiseFlag & 1): # If file hasn't been uploaded
 
 
 elif bitwiseFlag & (1 << 5): # Stage 1 - Select data from spreadsheet and put it in usable format
+    modSpreadsheet = origSpreadsheet
     inputDefaultText = "Select values from the spreadsheet above"
     streamlit.write("Now we need your help! Select cells in the spreadsheet. When the selection matches an option below, hit Set to lock it in.")
-    streamlit.dataframe(spreadsheet, key="import_dataframe", on_select=captureDataSelection, selection_mode=["multi-cell", "multi-column", "multi-row"])
+    dataframePlaceholder = streamlit.container()
 
     # Modifiers for the spreadsheet
     with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="spreadsheetModifiers"): 
-        checkboxSpacerRow = streamlit.checkbox(label="Add spacer row to the top of the spreadsheet",key="checkboxSpacerRow")
+        checkboxSpacerRow = streamlit.checkbox(label="Remove first row",key="checkboxSpacerRow")
         rotateLeftButton = streamlit.button(label="↺", key="rotateLeftButton")
         rotateRightButton = streamlit.button(label="↻", key="rotateRightButton")
         if checkboxSpacerRow:
@@ -393,6 +398,19 @@ elif bitwiseFlag & (1 << 5): # Stage 1 - Select data from spreadsheet and put it
             elif not bitwiseFlag & (1<<13|1<<14): # 0 or 360 -> 90
                 bitwiseFlag |= (1<<13)
 
+    # Handler for the spreadsheet modifiers
+        if (bitwiseFlag & (1<<13)) and (bitwiseFlag & (1<<14)): # 270
+            modSpreadsheet = modSpreadsheet.transpose().iloc[::-1, :] 
+        elif (bitwiseFlag & (1<<13)): # 90
+            modSpreadsheet = modSpreadsheet.transpose().iloc[:, ::-1]
+        elif (bitwiseFlag & (1<<14)): # 180
+            modSpreadsheet = modSpreadsheet.transpose().iloc[::-1, ::-1]
+        if (bitwiseFlag & (1<<15)): # Drop first row
+            modSpreadsheet = modSpreadsheet.drop([0])
+    
+    with dataframePlaceholder:
+        streamlit.dataframe(modSpreadsheet, key="import_dataframe", on_select=captureDataSelection, selection_mode=["multi-cell", "multi-column", "multi-row"])
+    
     # Here starts the cell selection
     with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="card_dates"):
         # If dateRange has been set, display it
@@ -558,9 +576,8 @@ elif bitwiseFlag & (1 << 16): # Stage 2 - Figure out formatting
     nameFormatOrder = [] # Clears list
     dateFormatOrder = [] # Clears list
     bitwiseFlag |= (1<<17) # Sets valid formatting to true, until proven otherwise
-    # Read by row, sorry I can add column support later
     # Add actual support for absentString
-    streamlit.dataframe(spreadsheet)
+    streamlit.dataframe(modSpreadsheet)
     streamlit.write("Alright, now we have the data organized. But we aren't quite sure how to read it. Complete the prompts below to import your data.")
 
     nameFormat = streamlit.text_input("Name formating")
@@ -605,7 +622,7 @@ elif bitwiseFlag & (1 << 16): # Stage 2 - Figure out formatting
     # Extract and validate meeting dates.
     try:
         date_column = dateRange["columns"].dropna().iloc[0]
-        raw_dates = spreadsheet[date_column].dropna()
+        raw_dates = modSpreadsheet[date_column].dropna()
 
         meeting_dates = sorted({
             parse_import_date(value, dateFormat)
@@ -682,7 +699,7 @@ elif bitwiseFlag & (1 << 16): # Stage 2 - Figure out formatting
                     "Start and end times must use different columns."
                 )
 
-            for _, entry in spreadsheet.iterrows():
+            for _, entry in modSpreadsheet.iterrows():
                 meeting_day = parse_import_date(
                     entry[date_column], dateFormat
                 )
@@ -1104,7 +1121,7 @@ elif bitwiseFlag & (1 << 21): # Stage 3 - Put the stuff in the database
     try:
             formatSkipper = ""
             for processed_rows, (rowPos, entry) in enumerate(
-                spreadsheet.iterrows(), start=1
+                modSpreadsheet.iterrows(), start=1
             ):
                 # Import name. If name already exists just get its id
                 name: str = str(entry[nameRange["columns"][0]])
@@ -1261,12 +1278,12 @@ elif bitwiseFlag & (1 << 21): # Stage 3 - Put the stuff in the database
                 present_row = int(present_row)
                 absent_row = int(absent_row)
 
-                present_col = spreadsheet.columns.get_loc(present_col)
-                absent_col = spreadsheet.columns.get_loc(absent_col)
+                present_col = modSpreadsheet.columns.get_loc(present_col)
+                absent_col = modSpreadsheet.columns.get_loc(absent_col)
 
 
-                present_marker = spreadsheet.iloc[present_row, present_col]
-                absent_marker = spreadsheet.iloc[absent_row, absent_col]
+                present_marker = modSpreadsheet.iloc[present_row, present_col]
+                absent_marker = modSpreadsheet.iloc[absent_row, absent_col]
 
                 # Read the student's attendance from the same column.
                 attendance_value = entry.iloc[present_col]
