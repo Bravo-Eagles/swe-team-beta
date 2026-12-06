@@ -2,7 +2,7 @@
 import streamlit as st
 from src.passwords import require_role
 from src import database as db
-from datetime import date
+from datetime import date, datetime, timedelta
 from src.sidebar import sidebar
 from src.style import setup_page
 
@@ -94,18 +94,50 @@ def get_attendance_history(teaching_id, student_id):
                 s.date,
                 s.start_time,
                 s.end_time,
-                a.check_in_time
+                a.check_in_time,
+                e.question,
+                e.answer,
+                e.submitted_at
             FROM scheduled s
             LEFT JOIN attendance a
                 ON s.id = a.scheduled_id
                 AND a.student_id = ?
+            LEFT JOIN exit_slip e
+                ON
+                e.scheduled_id = a.scheduled_id
+                AND e.student_id = ?
             WHERE s.teaching_id = ?
             ORDER BY s.date DESC
             """,
-            (student_id, teaching_id)
+            (student_id, student_id, teaching_id)
         ).fetchall()
 
     return records
+
+#Helper to determine filter dates
+def get_filter_date_range(filter_value):
+    now = datetime.now()
+    if filter_value == 1: #Past day
+        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif filter_value == 2: #Past week
+        start = (now - timedelta(weeks=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif filter_value == 3: #Past month
+        start = (now - timedelta(days=30)).replace(hour=0, minute=0, second=0, microsecond=0)
+    else: #0 or unknown: no filtering
+        return None
+    return start, now
+
+def filter_records(records, filter_value):
+    filter_range = get_filter_date_range(filter_value)
+    if(filter_range is None):
+        return records
+    start, end = filter_range
+    result = []
+    for record in records:
+        session_start = datetime.fromisoformat(f"{record["date"]}T{record["start_time"]}")
+        if start<= session_start <= end:
+            result.append(record)
+    return result
 
 
 # Retrieve logged-in student
@@ -149,7 +181,7 @@ if st.session_state["show_class_details"]:
         st.rerun()
 
     st.divider()
-
+    
     st.header("Attendance Summary")
 
     records = get_attendance_history(teaching_id, student["id"])
@@ -183,23 +215,38 @@ if st.session_state["show_class_details"]:
 
     st.header("Attendance History")
 
+    #Filter Box
+    with st.container(horizontal=True):
+        DATE_FILTER_OPTIONS = {"All": 0, "Today": 1, "Past Week": 2, "Past Month": 3}
+        filter_label = st.selectbox(r"$\textsf{\large Filter}$", options=list(DATE_FILTER_OPTIONS.keys()), width = 250, on_change="rerun")
+        filter_option = DATE_FILTER_OPTIONS[filter_label]
+
     if not records:
         st.info("No scheduled class sessions found.")
     else:
-        for record in records:
+        filtered_records = filter_records(records, filter_option)
+        for record in filtered_records:
             with st.container(border=True):
                 st.write(f"**Date:** {record['date']}")
                 st.write(
                     f"**Time:** {record['start_time']} - "
                     f"{record['end_time']}"
                 )
-
                 if record["date"] > date.today().isoformat():
                     st.info("Upcoming session")
                 elif record["check_in_time"]:
                     st.success("Attendance recorded")
                 else:
                     st.warning("No attendance record")
+
+                #Show responses to exitslip
+                if record["question"]:
+                    with st.expander("Show Question Response", key=record):
+                        st.subheader(f"Q: {record["question"]}")
+                        st.text(f"A: {record["answer"]}")
+                else:
+                    st.caption("No Question Response")
+
 
 
 # Display student dashboard
