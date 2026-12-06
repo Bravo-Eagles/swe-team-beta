@@ -41,10 +41,7 @@ def sidebar():
             'pages/import.py', 
             label='Import'
         )
-        st.sidebar.page_link(
-            'pages/data_editor.py', 
-            label='Data Editor'
-        )
+
         st.sidebar.page_link(
             "pages/graphs.py",
             label="Attendance Analytics"

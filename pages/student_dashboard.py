@@ -49,6 +49,7 @@ def get_enrolled_classes(student_id):
             JOIN teaching t ON e.teaching_id = t.id
             JOIN class c ON t.class_id = c.id
             WHERE e.student_id = ?
+            AND e.removed_at IS NULL
             ORDER BY t.year DESC, t.semester
             """,
             (student_id,)
@@ -74,6 +75,7 @@ def get_class_details(teaching_id, student_id):
             JOIN class c ON t.class_id = c.id
             WHERE e.student_id = ?
             AND t.id = ?
+            AND e.removed_at IS NULL
             """,
             (student_id, teaching_id)
         ).fetchone()
