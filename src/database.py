@@ -83,12 +83,12 @@ def init_db():
         if "enrolled_at" not in enrolled_columns:
             conn.execute("""
                 ALTER TABLE enrolled
-                ADD COLUMN enrolled_at TEXT DEFAULT NULL
+                ADD COLUMN enrolled_at DATETIME DEFAULT NULL
             """)
         if "removed_at" not in enrolled_columns:
             conn.execute("""
                 ALTER TABLE enrolled
-                ADD COLUMN removed_at TEXT DEFAULT NULL
+                ADD COLUMN removed_at DATETIME DEFAULT NULL
             """)
         conn.commit()
 

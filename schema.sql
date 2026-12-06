@@ -77,8 +77,8 @@ WHERE is_cancelled = 0;
 CREATE TABLE IF NOT EXISTS enrolled(
     teaching_id INTEGER NOT NULL REFERENCES teaching(id),
     student_id INTEGER NOT NULL REFERENCES student(id),
-    enrolled_at TEXT DEFAULT NULL,    
-    removed_at TEXT DEFAULT NULL,
+    enrolled_at DATETIME DEFAULT NULL,
+    removed_at DATETIME DEFAULT NULL,
     PRIMARY KEY (teaching_id, student_id)
 );
 
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS nfc_tap(
     counter INTEGER NOT NULL,
     PRIMARY KEY (uid, counter)
 );
-  
+
 -- Store student exit slip responses for scheduled classes
 CREATE TABLE IF NOT EXISTS exit_slip (
     id INTEGER PRIMARY KEY,
@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS exit_slip (
 -- Store account settings
 CREATE TABLE IF NOT EXISTS account_settings (
     id INTEGER PRIMARY KEY REFERENCES accounts(id),
-    text_size TINYINT DEFAULT 18 
+    text_size TINYINT DEFAULT 18
 );
 
 -- Store teacher settings
