@@ -103,7 +103,10 @@ def list_teacher_responses(account_id, scheduled_id):
         if allowed is None:
             raise ValueError("You do not teach this class meeting.")
         return conn.execute(
-            """SELECT id, question, answer, submitted_at FROM exit_slip
+            """SELECT e.id, e.question, e.answer, e.submitted_at, s.first_name, s.last_name, a.email
+                FROM exit_slip e
+                JOIN student s ON s.id = e.student_id
+                JOIN accounts a ON s.account_id = a.id
                WHERE scheduled_id = ? ORDER BY id""",
             (scheduled_id,),
         ).fetchall()
