@@ -126,10 +126,8 @@ def create_section(teacher_id, semester, year, class_id=None, class_name=None, c
     create a new class in the same transaction.
     Returns the new teaching id. Raises ValueError for bad input/duplicates.
     """
-    print("Running Create Section")
     semester = (semester or "").strip()
     if not semester or not year:
-        print("Semester and year are required")
         raise ValueError("Semester and year are required.")
 
     with db.get_connection() as conn:
@@ -202,12 +200,7 @@ def search_addable_students(teaching_id, first="", middle="", last="", limit=25)
         students = [dict(r) for r in conn.execute("SELECT * FROM student WHERE first_name LIKE '%Bruce%'").fetchall()]
         enrolled = [dict(r) for r in conn.execute("SELECT * FROM enrolled WHERE teaching_id = 1").fetchall()]
 
-        print("Bruce rows:", students)
-        print("Enrolled in teaching_id=1:", enrolled)
-        print("QUERY: ", query)
         results = conn.execute(query, params).fetchall()
-        print("SQL Params:", params)
-        print("Results:", results)
         return results
 
 def add_students_to_section(teaching_id, student_ids):
