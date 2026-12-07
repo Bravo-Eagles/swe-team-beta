@@ -8,6 +8,7 @@ from api.courses import (
     get_class_roster,
     create_and_enroll_student,
     remove_student_from_section,
+    search_addable_students
 )
 from api.exit_slip_api import (
     DEFAULT_QUESTION,
@@ -21,9 +22,10 @@ from requests import RequestException
 from src.passwords import require_role
 from api import attendance_api
 from src.sidebar import sidebar
-from src.style import setup_page
+from src.style import setup_page, palette
 CLASS_TIMEZONE = ZoneInfo("America/New_York")
 setup_page("Data Editor", layout="wide", gradient=False)
+page_palette = palette()
 
 # --------------------------------------------------S
 # HELPER FUNCTIONS
@@ -239,32 +241,32 @@ meeting_card = st.components.v2.component(
         </button>
     """,
 
-    css="""
-        .meeting-card {
+    css=f"""
+        .meeting-card {{
             display: flex;
             align-items: center;
             gap: 16px;
             width: 100%;
-            background: #FFFFFF;
-            border: 2px solid #E0E5EB;
+            background: {page_palette["contrast_bg"]};
+            border: 2px solid {page_palette["card"]};
             border-radius: 10px;
             padding: 12px;
             cursor: pointer;
             text-align: left;
             font-family: inherit;
-        }
+        }}
 
-        .meeting-card:hover {
+        .meeting-card:hover {{
             background: #FAF3DC;
             border-color: #E8AD00;
-        }
+        }}
 
-        .meeting-card.selected {
+        .meeting-card.selected {{
             background: #FFF2C5;
             border-color: #E8AD00;
-        }
+        }}
 
-        .date-box {
+        .date-box {{
             display: flex;
             flex-direction: column;
             background: #F3E7BA;
@@ -273,34 +275,38 @@ meeting_card = st.components.v2.component(
             text-align: center;
             border-radius: 8px;
             padding: 8px;
-        }
+        }}
 
-        .month {
+        .month {{
             font-size: 12px;
-        }
+        }}
 
-        .day {
+        .day {{
             font-size: 25px;
             font-weight: bold;
-        }
+        }}
 
-        .meeting-details {
+        .meeting-details {{
             display: flex;
             flex-direction: column;
             flex: 1;
             color: #17365D;
-        }
+        }}
 
-        .meeting-time {
+        .meeting-time {{
             color: #596B80;
             font-size: 14px;
             margin-top: 4px;
-        }
+        }}
 
-        .meeting-status {
+        .meeting-status {{
             font-size: 13px;
             font-weight: bold;
-        }
+        }}
+
+        .weekday {{
+            color: {page_palette["subtitle"]}
+        }}
     """,
 
     js="""
@@ -383,40 +389,6 @@ if st.button("Back to Classes"):
 
 roster = get_class_roster(teaching_id)
 
-with st.expander("Roster", expanded=False):
-    if roster:
-        for student in roster:
-            st.write(" ".join(filter(None, [student["first_name"],student["middle_name"],student["last_name"]])))
-
-    else:
-        st.info("No students enrolled.")
-
-# --------------------------------------------------
-# REMOVE STUDENT
-# --------------------------------------------------
-# --------------------------------------------------
-# REMOVE STUDENT
-# --------------------------------------------------
-
-st.html("""
-<style>
-.st-key-remove_student_button button {
-    border: 1px solid #DC2626 !important;
-    background-color: transparent !important;
-}
-
-.st-key-remove_student_button button p,
-.st-key-remove_student_button button span {
-    color: #DC2626 !important;
-}
-
-.st-key-remove_student_button button:hover {
-    background-color: #FEE2E2 !important;
-}
-</style>
-""")
-
-
 @st.dialog("Remove Student", width="small")
 def remove_student_dialog():
 
@@ -473,13 +445,51 @@ def remove_student_dialog():
                 st.rerun()
 
 
-if st.button(
-    "Remove Student",
-    icon=":material/delete:",
-    key="remove_student_button",
-    disabled=not roster,
-):
-    remove_student_dialog()
+with st.expander("Roster", expanded=False):
+    if roster:
+        for student in roster:
+            st.write(" ".join(filter(None, [student["first_name"],student["middle_name"],student["last_name"]])))
+        if st.button(
+            "Remove Student",
+            icon=":material/delete:",
+            key="remove_student_button",
+            disabled=not roster,
+        ):
+            remove_student_dialog()
+
+    else:
+        st.info("No students enrolled.")
+
+# --------------------------------------------------
+# REMOVE STUDENT
+# --------------------------------------------------
+# --------------------------------------------------
+# REMOVE STUDENT
+# --------------------------------------------------
+
+st.html("""
+<style>
+.st-key-remove_student_button button {
+    border: 1px solid #DC2626 !important;
+    background-color: transparent !important;
+}
+
+.st-key-remove_student_button button p,
+.st-key-remove_student_button button span {
+    color: #DC2626 !important;
+}
+
+.st-key-remove_student_button button:hover {
+    background-color: #FEE2E2 !important;
+}
+</style>
+""")
+
+
+
+
+
+
 
 if st.session_state.pop(
     f"student_removed_{teaching_id}", False
@@ -490,44 +500,75 @@ if st.session_state.pop(
 # ADD STUDENTS
 # --------------------------------------------------
 add_student_col, add_meeting_col = st.columns(2)
+@st.fragment
+def live_student_add_search(teaching_id, teacher_id):
+    #Save search results in sessions storage
+    for key in ["add_first_name", "add_middle_name", "add_last_name"]:
+        if key not in st.session_state:
+            st.session_state[key] = ""
 
-with add_student_col.expander("Add students"):
+    #Function to handle submission
+    def clear_inputs():
+        st.session_state.add_first_name = ""
+        st.session_state.add_middle_name = ""
+        st.session_state.add_last_name = ""
 
-    with st.form("add_student_form", clear_on_submit=True):
+    def handle_enroll(f_name, l_name, m_name=""):
+        if f_name and l_name:
+            try:
+                print('ENROLLING STUDENT', f_name, l_name)
+                create_and_enroll_student(
+                    teaching_id,
+                    teacher_id,
+                    f_name,
+                    m_name,
+                    l_name,
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+    
+            else:
+                clear_inputs()
+                st.session_state["student_added_success"] = True
+                st.rerun()
+
+    with add_student_col.expander("Add students"):
 
         col1, col2 = st.columns(2)
 
         with col1:
-            first_name = st.text_input("First name")
+            first_name = st.text_input("First name", live="300ms", key="add_first_name")
 
         with col2:
-            last_name = st.text_input("Last name")
+            last_name = st.text_input("Last name", live="300ms", key="add_last_name")
 
-        middle_name = st.text_input("Middle name (optional)")
+        middle_name = st.text_input("Middle name (optional)", live="300ms", key="add_middle_name")
 
-        add_student = st.form_submit_button(
-            "Add Student",
-            type="primary",
-        )
+        search_parts = [p.strip() for p in (first_name, middle_name, last_name) if p.strip()]
+        student_add_search = " ".join(search_parts)
+        candidates = None
 
-    if add_student:
-        try:
-            create_and_enroll_student(
-                teaching_id,
-                teacher_id,
-                first_name,
-                middle_name,
-                last_name,
-            )
+        if first_name.strip() or middle_name.strip() or last_name.strip():
+            print(student_add_search)
+            candidates = search_addable_students(teaching_id, first_name, middle_name, last_name)
+        if candidates:
+            st.caption("Matching existing students:")
+            for student in candidates:
+                with st.container(horizontal=True):
+                    st.write(f"- {student['first_name']} {student['last_name']}")
+                    st.button("Add Student", key=f"add_card_{student["id"]}",
+                    on_click=handle_enroll,
+                    args=(
+                        student["first_name"],
+                        student["last_name"],
+                        student["middle_name"] or "",
+                    ),
+                    )
+            
+        if st.session_state.pop("student_added_success", False):
+            st.success("Student added successfully!", icon="✅")
 
-        except ValueError as exc:
-            st.error(str(exc))
-
-        else:
-            st.session_state["student_added_success"] = True
-            st.rerun()
-    if st.session_state.pop("student_added_success", False):
-        st.success("Student added successfully!", icon="✅")
+live_student_add_search(teaching_id, teacher_id)
 with add_meeting_col.expander("Add a class meeting"):
 
     with st.form("add_class_meeting"):

@@ -129,6 +129,6 @@ def list_teacher_responses(account_id, scheduled_id):
                 FROM exit_slip e
                 JOIN student s ON s.id = e.student_id
                 JOIN accounts a ON s.account_id = a.id
-               WHERE scheduled_id = ? ORDER BY id""",
+               WHERE scheduled_id = ? ORDER BY e.id""",
             (scheduled_id,),
         ).fetchall()

@@ -158,22 +158,57 @@ def create_section(teacher_id, semester, year, class_id=None, class_name=None, c
         ).lastrowid
 
 
-def search_addable_students(teaching_id, search="", limit=25):
+def search_addable_students(teaching_id, first="", middle="", last="", limit=25):
     """Active students NOT yet enrolled in this section, filtered by name."""
 
+    conditions = [
+        "s.active = 1",
+        "NOT EXISTS (SELECT 1 FROM enrolled e WHERE e.student_id = s.id AND e.teaching_id = ? AND e.removed_at IS NULL)"
+    ]
+
+    params = [teaching_id]
+
     #These escapes fix and issue with LIKE where a professor could import non-sanitized wildcard characters to view a ton of students
-    escaped = (search.strip().replace("\\", "\\\\")
-               .replace("%", "\\%").replace("_", "\\_"))
-    like = f"%{escaped}%"
-    query = """SELECT s.id, s.first_name, s.middle_name, s.last_name
-               FROM student s
-               WHERE s.active = 1
-                 AND s.id NOT IN (SELECT student_id FROM enrolled WHERE teaching_id = ?)
-                 AND (s.first_name || ' ' || s.last_name) LIKE ? ESCAPE '\\'
-               ORDER BY s.last_name, s.first_name
-               LIMIT ?"""
+    def wildlike(val):
+        return (val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
+
+
+    if first.strip():
+        conditions.append(r"s.first_name LIKE ? ESCAPE '\'")
+        params.append(f"%{wildlike(first.strip())}%")
+
+
+    if middle.strip():
+            conditions.append(r"s.middle_name LIKE ? ESCAPE '\'")
+            params.append(f"%{wildlike(middle.strip())}%")
+
+    if last.strip():
+            conditions.append(r"s.last_name LIKE ? ESCAPE '\'")
+            params.append(f"%{wildlike(last.strip())}%")
+
+    if len(params) == 1:
+        return []
+
+    params.append(limit)
+
+    query = rf"""
+    SELECT s.id, s.first_name, s.middle_name, s.last_name
+        FROM student s
+        WHERE {' AND '.join(conditions)}
+        ORDER BY s.last_name, s.first_name
+        LIMIT ?
+"""
     with db.get_connection() as conn:
-        return conn.execute(query, (teaching_id, like, limit)).fetchall()
+        students = [dict(r) for r in conn.execute("SELECT * FROM student WHERE first_name LIKE '%Bruce%'").fetchall()]
+        enrolled = [dict(r) for r in conn.execute("SELECT * FROM enrolled WHERE teaching_id = 1").fetchall()]
+
+        print("Bruce rows:", students)
+        print("Enrolled in teaching_id=1:", enrolled)
+        print("QUERY: ", query)
+        results = conn.execute(query, params).fetchall()
+        print("SQL Params:", params)
+        print("Results:", results)
+        return results
 
 def add_students_to_section(teaching_id, student_ids):
     """Enroll students; skips duplicates and inactive/unknown ids. Returns count added."""
@@ -186,6 +221,7 @@ def add_students_to_section(teaching_id, student_ids):
                 (teaching_id, sid),
             ).rowcount
     return added
+
 def create_and_enroll_student(
     teaching_id, teacher_id, first_name, middle_name, last_name
 ):
@@ -246,12 +282,16 @@ def create_and_enroll_student(
                 (first_name, middle_name, last_name),
             ).lastrowid
 
-        # Enroll the student with the current timestamp.
+        # Enroll the student with the current timestamp. Removes unenrolled at entry
         added = conn.execute(
             """
-            INSERT OR IGNORE INTO enrolled
-                (teaching_id, student_id, enrolled_at)
-            VALUES (?, ?, ?)
+            INSERT INTO enrolled (teaching_id, student_id, enrolled_at, removed_at)
+            VALUES (?, ?, ?, NULL)
+            ON CONFLICT (teaching_id, student_id)
+            DO UPDATE SET
+                enrolled_at = excluded.enrolled_at,
+                removed_at = NULL
+            WHERE enrolled.removed_at IS NOT NULL
             """,
             (teaching_id, student_id, enrolled_at),
         ).rowcount
