@@ -428,7 +428,7 @@ elif bitwiseFlag & (1 << 5): # Stage 1 - Select data from spreadsheet and put it
             update()
         if streamlit.button("Clear", key='clearDatesButton'): # Clear dateRange
             dateRange = pandas.DataFrame()
-            bitwiseFlag &= ~(1 << 5)
+            bitwiseFlag &= ~(1 << 6)
             update()
     with streamlit.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="bottom", key="card_names"):
         # If nameRange has been set, display it
