@@ -1,6 +1,5 @@
 ﻿import streamlit as st
 
-import streamlit as st
 from datetime import datetime
 from src.passwords import require_role
 from src.sidebar import sidebar
@@ -11,9 +10,6 @@ from src.style import setup_page
 user = require_role(["STUDENT"])
 sidebar()
 setup_page("Exit Slip", layout="wide", gradient=False)
-
-st.title("Exit Slip")
-st.write("Submit your response to today's class question.")
 
 
 

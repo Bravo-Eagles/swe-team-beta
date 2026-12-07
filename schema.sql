@@ -43,6 +43,85 @@ CREATE TABLE IF NOT EXISTS student(
     CHECK (active = 0 OR account_id IS NOT NULL)
 );
 
+-- Prevent multiple profiles from sharing one account.
+CREATE UNIQUE INDEX IF NOT EXISTS unique_teacher_account
+ON teacher (account_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS unique_student_account
+ON student (account_id)
+WHERE account_id IS NOT NULL;
+
+
+--enforce role consistency at database level
+-- Prevent non-student accounts from being linked to student profiles.
+CREATE TRIGGER IF NOT EXISTS validate_student_account_insert
+BEFORE INSERT ON student
+WHEN NEW.account_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'Account must have the STUDENT role')
+    WHERE NOT EXISTS (
+        SELECT 1 FROM accounts
+        WHERE id = NEW.account_id
+        AND role = 'STUDENT'
+    );
+END;
+
+-- Prevent non-teacher accounts from being linked to teacher profiles.
+CREATE TRIGGER IF NOT EXISTS validate_teacher_account_insert
+BEFORE INSERT ON teacher
+BEGIN
+    SELECT RAISE(ABORT, 'Account must have the TEACHER role')
+    WHERE NOT EXISTS (
+        SELECT 1 FROM accounts
+        WHERE id = NEW.account_id
+        AND role = 'TEACHER'
+    );
+END;
+
+-- Validate changes to student account links.
+CREATE TRIGGER IF NOT EXISTS validate_student_account_update
+BEFORE UPDATE OF account_id ON student
+WHEN NEW.account_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'Account must have the STUDENT role')
+    WHERE NOT EXISTS (
+        SELECT 1 FROM accounts
+        WHERE id = NEW.account_id
+        AND role = 'STUDENT'
+    );
+END;
+
+-- Validate changes to teacher account links.
+CREATE TRIGGER IF NOT EXISTS validate_teacher_account_update
+BEFORE UPDATE OF account_id ON teacher
+BEGIN
+    SELECT RAISE(ABORT, 'Account must have the TEACHER role')
+    WHERE NOT EXISTS (
+        SELECT 1 FROM accounts
+        WHERE id = NEW.account_id
+        AND role = 'TEACHER'
+    );
+END;
+
+-- Prevent role changes that conflict with linked profiles.
+CREATE TRIGGER IF NOT EXISTS validate_account_role_update
+BEFORE UPDATE OF role ON accounts
+BEGIN
+    SELECT RAISE(ABORT, 'Account is linked to a teacher profile')
+    WHERE NEW.role != 'TEACHER'
+    AND EXISTS (
+        SELECT 1 FROM teacher
+        WHERE account_id = OLD.id
+    );
+
+    SELECT RAISE(ABORT, 'Account is linked to a student profile')
+    WHERE NEW.role != 'STUDENT'
+    AND EXISTS (
+        SELECT 1 FROM student
+        WHERE account_id = OLD.id
+    );
+END;
+
 -- A class that could exist
 CREATE TABLE IF NOT EXISTS class(
     id INTEGER PRIMARY KEY,
