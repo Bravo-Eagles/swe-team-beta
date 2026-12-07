@@ -106,7 +106,7 @@ def get_class_roster(teaching_id):
 
 def get_teaching_section(teaching_id, teacher_id):
     #Accepts in a teachingID and teacherID and validates that the teacher owns that section.
-    query = """SELECT t.id AS teaching_id, t.semester, t.year,
+    query = """SELECT t.id AS teaching_id, t.semester, t.year, t.join_code,
                       c.name, c.course_id
                FROM teaching t
                JOIN class c ON c.id = t.class_id

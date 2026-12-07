@@ -44,6 +44,21 @@ def init_db():
             if "question" not in scheduled_columns:
                 conn.execute("ALTER TABLE scheduled ADD COLUMN question TEXT")
 
+        teaching_exists = conn.execute("""
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'teaching'
+        """).fetchone()
+
+        if teaching_exists:
+            teaching_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(teaching)")
+            }
+
+            # Must run before the schema below, which indexes teaching.join_code.
+            if "join_code" not in teaching_columns:
+                conn.execute("ALTER TABLE teaching ADD COLUMN join_code TEXT")
+
         # Remove the old unrestricted unique index.
         existing_index = conn.execute("""
             SELECT sql FROM sqlite_master

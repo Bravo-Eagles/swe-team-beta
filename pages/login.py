@@ -18,6 +18,10 @@ def redirect_after_login():
     if "nfc_uid" in streamlit.session_state:
         streamlit.switch_page("./pages/check_in.py")
 
+    #Came from a class invite link, go back to finish joining
+    if "pending_join_code" in streamlit.session_state:
+        streamlit.switch_page("./pages/join.py")
+
     streamlit.switch_page(HOME_PAGE)
 
 

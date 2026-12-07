@@ -1,5 +1,6 @@
 
 from datetime import date, datetime, time, timedelta
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 import streamlit as st
 from api.courses import (
@@ -10,6 +11,7 @@ from api.courses import (
     remove_student_from_section,
     search_addable_students
 )
+from api.roster_api import get_join_code, turn_off_join_link
 from api.exit_slip_api import (
     DEFAULT_QUESTION,
     MAX_QUESTION_LENGTH,
@@ -380,6 +382,41 @@ st.caption(
 
 if st.button("Back to Classes"):
     st.switch_page("pages/prof_classes.py")
+
+# --------------------------------------------------
+# INVITE LINK
+# --------------------------------------------------
+
+# Show the result of the last invite link action (set before st.rerun())
+invite_flash = st.session_state.pop("invite_flash", None)
+if invite_flash:
+    st.success(invite_flash)
+
+# Students open the link, sign up or log in, and are enrolled automatically
+with st.expander("Invite link", expanded=True):
+    if section["join_code"]:
+        url = urlsplit(st.context.url or "")
+        site = f"{url.scheme}://{url.netloc}" if url.netloc else ""
+        st.code(f"{site}/join?code={section['join_code']}", language=None)
+        st.caption(
+            "Share this link with your class, e.g. in a Canvas announcement. "
+            "Anyone with it can join, so turn it off once everyone is in."
+        )
+        new_col, off_col = st.columns(2)
+        if new_col.button("New link", help="The current link stops working."):
+            get_join_code(user["id"], teaching_id, new=True)
+            st.session_state["invite_flash"] = "Made a new invite link. The old one no longer works."
+            st.rerun()
+        if off_col.button("Turn off link"):
+            turn_off_join_link(user["id"], teaching_id)
+            st.session_state["invite_flash"] = "Invite link turned off."
+            st.rerun()
+    else:
+        st.caption("Create a link your students can use to join this class themselves.")
+        if st.button("Create invite link", type="primary"):
+            get_join_code(user["id"], teaching_id)
+            st.rerun()
+
 # --------------------------------------------------
 # ADD CLASS MEETING
 # --------------------------------------------------
