@@ -406,8 +406,10 @@ elif bitwiseFlag & (1 << 5): # Stage 1 - Select data from spreadsheet and put it
         elif (bitwiseFlag & (1<<14)): # 180
             modSpreadsheet = modSpreadsheet.transpose().iloc[::-1, ::-1]
         if (bitwiseFlag & (1<<15)): # Drop first row
-            modSpreadsheet = modSpreadsheet.drop([0])
+            modSpreadsheet = modSpreadsheet.iloc[1:]
     
+    modSpreadsheet.columns = modSpreadsheet.columns.astype(str)
+
     with dataframePlaceholder:
         streamlit.dataframe(modSpreadsheet, key="import_dataframe", on_select=captureDataSelection, selection_mode=["multi-cell", "multi-column", "multi-row"])
     

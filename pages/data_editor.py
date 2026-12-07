@@ -1,8 +1,9 @@
-
+from io import StringIO
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 import streamlit as st
+from api.attendance_api import list_scheduled_sessions, select_attendance_log
 from api.courses import (
     get_teacher_id,
     get_teaching_section,
@@ -380,8 +381,34 @@ st.caption(
     f"{section['semester']} {section['year']}"
 )
 
-if st.button("Back to Classes"):
-    st.switch_page("pages/prof_classes.py")
+
+def prepareCsv():
+    virtual_file = StringIO()
+    virtual_file.write("First Name, Middle Name, Last Name,")
+    # List all dates
+    classMeetingIds = list_scheduled_sessions(section['teaching_id'])
+    for pos, i in enumerate(classMeetingIds):
+        virtual_file.write(f" {i['date']} {i['start_time']}-{i['end_time']},")
+    # List all Students
+    studentList = get_class_roster(teaching_id)
+    for pos, i in enumerate(studentList):
+        virtual_file.write(f"\n{i['first_name']},{i['middle_name']},{i['last_name']},")
+        for pos2, j in enumerate(classMeetingIds):
+            attendance_log = select_attendance_log(student_id=i['id'], scheduled_id=j['id']) 
+            if attendance_log != []:
+                virtual_file.write(f"{attendance_log[0]['attendance_status']},")
+            else:
+                virtual_file.write(",")
+
+    return virtual_file
+    
+
+with st.container(horizontal=True, horizontal_alignment="distribute"):
+    if st.button("Back to Classes"):
+        st.switch_page("pages/prof_classes.py")
+    st.download_button(label="Export as CSV", data=prepareCsv, file_name=f"{section['course_id']} - {section['name']} - {section['semester']} {section['year']}", mime="text/csv")
+
+    
 
 # --------------------------------------------------
 # INVITE LINK
