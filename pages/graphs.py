@@ -5,19 +5,20 @@
 import streamlit as st
 import matplotlib.pyplot as plt
 from api.auth_api import get_user_role
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+from api.attendance_api import finalize_meeting_attendance
 from src.passwords import require_login
 from src import database as db
 from src.sidebar import sidebar
-from datetime import date, datetime, time, timedelta
-from api.attendance_api import finalize_meeting_attendance
+from src.style import setup_page
+
 
 CLASS_TIMEZONE = ZoneInfo("America/New_York")
 # Page configuration
+setup_page("Attendance Graphs", layout="wide", gradient=False)
 st.set_page_config(
-    page_title="Attendance Graphs",
     page_icon="📊",
-    layout="wide"
 )
 
 # Require login
