@@ -364,6 +364,7 @@ if not (bitwiseFlag & 1): # If file hasn't been uploaded
 
 elif bitwiseFlag & (1 << 5): # Stage 1 - Select data from spreadsheet and put it in usable format
     modSpreadsheet = origSpreadsheet
+    modSpreadsheet.columns = modSpreadsheet.columns.astype(str)
     inputDefaultText = "Select values from the spreadsheet above"
     streamlit.write("Now we need your help! Select cells in the spreadsheet. When the selection matches an option below, hit Set to lock it in.")
     dataframePlaceholder = streamlit.container()
