@@ -32,6 +32,22 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(auth_api.get_user_role(student_account_id), "STUDENT")
         self.assertIsNone(courses.get_teacher_id(student_account_id))
 
+    def test_rejects_mismatched_account_role(self):
+        account_id = auth_api.make_account(
+            "teacher@example.com", "hash", "Taylor", "Teacher"
+        )
+
+        conn = database.get_connection()
+        try:
+            conn.execute(
+                "UPDATE accounts SET role = ? WHERE id = ?",
+                ("STUDENT", account_id)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        self.assertIsNone(auth_api.get_user_role(account_id))
 
 if __name__ == "__main__":
     unittest.main()

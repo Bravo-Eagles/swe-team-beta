@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS student(
     CHECK (active = 0 OR account_id IS NOT NULL)
 );
 
+-- Prevent multiple profiles from sharing one account.
+CREATE UNIQUE INDEX IF NOT EXISTS unique_teacher_account
+ON teacher (account_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS unique_student_account
+ON student (account_id)
+WHERE account_id IS NOT NULL;
+
 -- A class that could exist
 CREATE TABLE IF NOT EXISTS class(
     id INTEGER PRIMARY KEY,
