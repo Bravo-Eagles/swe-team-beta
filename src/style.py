@@ -33,6 +33,7 @@ def palette() -> dict:
             "btn_bg": GOLD,
             "btn_text": "#071221",
             "btn_hover": "#FFC42E",
+            "contrast_bg": "#17365D",
         }
     return {
         "bg": "linear-gradient(135deg, #F5EEDB 0%, #E8D8B0 100%)",
@@ -48,6 +49,7 @@ def palette() -> dict:
         "btn_bg": "#003976",
         "btn_text": "#FAF6EB",
         "btn_hover": "#00244D",
+        "contrast_bg": "#DACFB2",
     }
 
 
