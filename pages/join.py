@@ -3,6 +3,7 @@
 import streamlit as st
 
 from api.auth_api import get_user_role
+from api.verification_api import is_email_verified
 from api.roster_api import find_join_class, has_student_record, join_class
 from src.passwords import current_user
 from src.style import brand_header, setup_page
@@ -47,7 +48,13 @@ with center:
     if get_user_role(user["id"]) != "STUDENT":
         st.warning("Only student accounts can join a class with an invite link.")
         st.stop()
+    if not is_email_verified(user["id"]):
+            st.warning("You must verify your email before joining this class.")
 
+            if st.button("Verify my email", type="primary"):
+                st.switch_page("./pages/verify_email.py")
+
+            st.stop()
     # A student record holds the name; ask for it only if there isn't one yet.
     needs_name = not has_student_record(user["id"])
     with st.form("join_form", border=False):

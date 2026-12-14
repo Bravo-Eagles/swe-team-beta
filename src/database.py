@@ -76,7 +76,18 @@ def init_db():
 
         # Create missing tables and the corrected index.
         conn.executescript(schema)
+ # Migrate existing accounts for email verification.
+        account_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(accounts)")
+        }
 
+        if "email_verified" not in account_columns:
+            conn.execute("""
+                ALTER TABLE accounts
+                ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0
+                CHECK (email_verified IN (0, 1))
+            """)
         # Migrate older attendance tables.
         columns = {
             row["name"]

@@ -8,7 +8,19 @@ CREATE TABLE IF NOT EXISTS accounts(
     user_name VARCHAR(255) UNIQUE,
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(255) NOT NULL DEFAULT('STUDENT')
+    role VARCHAR(255) NOT NULL DEFAULT('STUDENT'),
+    email_verified BOOLEAN NOT NULL DEFAULT 0
+        CHECK (email_verified IN (0, 1))
+);
+
+-- Email verification codes
+CREATE TABLE IF NOT EXISTS email_verification (
+    account_id INTEGER PRIMARY KEY
+        REFERENCES accounts(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS admin(

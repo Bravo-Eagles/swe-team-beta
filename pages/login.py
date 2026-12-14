@@ -1,4 +1,5 @@
 import streamlit
+from api.verification_api import is_email_verified
 from src.passwords import handle_login, current_user, login_user
 from src.style import load_favicon
 
@@ -7,6 +8,9 @@ HOME_PAGE = "./main.py"
 
 
 def redirect_after_login():
+    user = current_user()
+    if user and not is_email_verified(user["id"]):
+        streamlit.switch_page("./pages/verify_email.py")
     scheduled_id = streamlit.session_state.pop("pending_checkin_id", None)
 
     if scheduled_id:

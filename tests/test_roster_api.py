@@ -32,10 +32,10 @@ class InviteLinkTests(unittest.TestCase):
         with closing(database.get_connection()) as conn:
             return [tuple(row) for row in conn.execute(sql, params)]
 
-    def add_account(self, email):
+    def add_account(self, email, verified = True):
         with closing(database.get_connection()) as conn, conn:
             return conn.execute(
-                "INSERT INTO accounts (email, password_hash) VALUES (?, 'x')", (email,)
+                "INSERT INTO accounts (email, password_hash, email_verified) VALUES (?, 'x', ?)", (email, int(verified))
             ).lastrowid
 
     def test_invite_link_only_for_the_classes_teacher(self):
@@ -53,6 +53,19 @@ class InviteLinkTests(unittest.TestCase):
         roster_api.turn_off_join_link(1, 40)
         self.assertIsNone(roster_api.find_join_class(new))
         self.assertIsNone(roster_api.join_class(self.add_account("late@kent.edu"), new, "Late", "Student"))
+
+    def test_unverified_student_cannot_join_class(self):
+        code = roster_api.get_join_code(1, 40)
+        account_id = self.add_account(
+            "unverified@kent.edu", verified=False
+        )
+
+        with self.assertRaisesRegex(ValueError, "verify your email"):
+            roster_api.join_class(account_id, code, "Jane", "Doe")
+
+        self.assertEqual(self.query("SELECT id FROM student"), [])
+        self.assertEqual(self.query("SELECT student_id FROM enrolled"), [])
+
 
     def test_joining_by_link_creates_and_enrolls_a_student(self):
         code = roster_api.get_join_code(1, 40)

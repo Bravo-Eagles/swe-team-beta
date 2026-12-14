@@ -95,6 +95,16 @@ def join_class(account_id, code, first_name=None, last_name=None):
     if found is None:
         return None
     with closing(db.get_connection()) as conn, conn:
+        account = conn.execute(
+            "SELECT email_verified FROM accounts WHERE id = ?",
+            (account_id,),
+        ).fetchone()
+
+        if account is None or not account["email_verified"]:
+            raise ValueError(
+                 "You must verify your email before joining a class."
+            )
+
         student = conn.execute(
             "SELECT id FROM student WHERE account_id = ?", (account_id,)
         ).fetchone()
