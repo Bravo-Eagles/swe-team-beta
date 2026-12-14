@@ -103,6 +103,7 @@ class AIRequest:
             if self.debug: print(f'[AIRequest] Selected model: {self.model}')
         
         if self.api_type == "OpenAI": 
+            if self.debug: print('[AIRequest] setModel OpenAI')
             self.model_data = self.models_response.json()["data"][self.model]
             self.capabilities = dict(
                 name=self.model_data["id"],
@@ -120,6 +121,7 @@ class AIRequest:
                     streaming_support = self.model_data["metadata"]["supports_streaming"]
                 )
         elif self.api_type == "Ollama":
+            if self.debug: print('[AIRequest] setModel Ollama')
             self.model_data = self.models_response.json()["models"][self.model]
             model_capabilities = requests.post(
                 f"{self.url}/show",
@@ -128,6 +130,7 @@ class AIRequest:
                 timeout=30,
             )   
             model_capabilities.raise_for_status()
+            if self.debug: print('[AIRequest] setModel Ollama capabilties retrieved')
             self.capabilities = dict(
                 name = self.model_data["name"],
                 image_support = ("vision" in model_capabilities.json()["capabilities"]),
@@ -135,6 +138,7 @@ class AIRequest:
                 previous_response_support = False,
                 streaming_support = True
             )
+            if self.debug: print('[AIRequest] setModel Ollama capabilties set')
 
         if self.debug: print('[AIRequest] setModel complete')
 
