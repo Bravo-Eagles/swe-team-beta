@@ -12,6 +12,7 @@ from api.courses import (
     remove_student_from_section,
     search_addable_students
 )
+from src.email_service import send_student_invitation
 from api.roster_api import get_join_code, turn_off_join_link
 from api.exit_slip_api import (
     DEFAULT_QUESTION,
@@ -566,72 +567,57 @@ if st.session_state.pop(
 add_student_col, add_meeting_col = st.columns(2)
 @st.fragment
 def live_student_add_search(teaching_id, teacher_id):
-    #Save search results in sessions storage
-    for key in ["add_first_name", "add_middle_name", "add_last_name"]:
-        if key not in st.session_state:
-            st.session_state[key] = ""
-
-    #Function to handle submission
-    def clear_inputs():
-        st.session_state.add_first_name = ""
-        st.session_state.add_middle_name = ""
-        st.session_state.add_last_name = ""
-
-    def handle_enroll(f_name, l_name, m_name=""):
-        if f_name and l_name:
-            try:
-                print('ENROLLING STUDENT', f_name, l_name)
-                create_and_enroll_student(
-                    teaching_id,
-                    teacher_id,
-                    f_name,
-                    m_name,
-                    l_name,
-                )
-            except ValueError as exc:
-                st.error(str(exc))
-    
-            else:
-                clear_inputs()
-                st.session_state["student_added_success"] = True
-                st.rerun()
 
     with add_student_col.expander("Add students"):
 
-        col1, col2 = st.columns(2)
+        with st.form("add_student_form", clear_on_submit=True):
 
-        with col1:
-            first_name = st.text_input("First name", live="300ms", key="add_first_name")
+            col1, col2 = st.columns(2)
 
-        with col2:
-            last_name = st.text_input("Last name", live="300ms", key="add_last_name")
+            with col1:
+                first_name = st.text_input("First name")
 
-        middle_name = st.text_input("Middle name (optional)", live="300ms", key="add_middle_name")
+            with col2:
+                last_name = st.text_input("Last name")
 
-        search_parts = [p.strip() for p in (first_name, middle_name, last_name) if p.strip()]
-        student_add_search = " ".join(search_parts)
-        candidates = None
+            email = st.text_input(
+                "Email address",
+                placeholder="student@example.edu"
+            )
 
-        if first_name.strip() or middle_name.strip() or last_name.strip():
-            print(student_add_search)
-            candidates = search_addable_students(teaching_id, first_name, middle_name, last_name)
-        if candidates:
-            st.caption("Matching existing students:")
-            for student in candidates:
-                with st.container(horizontal=True):
-                    st.write(f"- {student['first_name']} {student['last_name']}")
-                    st.button("Add Student", key=f"add_card_{student["id"]}",
-                    on_click=handle_enroll,
-                    args=(
-                        student["first_name"],
-                        student["last_name"],
-                        student["middle_name"] or "",
-                    ),
-                    )
-            
+            submitted = st.form_submit_button("Add Student")
+
+        if submitted:
+            try:
+                create_and_enroll_student(
+                    teaching_id,
+                    teacher_id,
+                    first_name,
+                    None,
+                    last_name,
+                    email,
+                )
+
+            except ValueError as exc:
+                st.error(str(exc))
+
+            else:
+                st.session_state["student_added_success"] = True
+                try:
+                    send_student_invitation(email.strip().lower(), first_name)
+                    st.session_state["student_invitation_sent"] = True
+                except Exception:
+                    import traceback
+                    traceback.print_exc()
+                    st.session_state["student_invitation_failed"] = True
+
+                st.rerun()
         if st.session_state.pop("student_added_success", False):
-            st.success("Student added successfully!", icon="✅")
-
+            st.success("Student added successfully!")
+        if st.session_state.pop("student_invitation_sent", False):
+            st.success("Invitation email sent successfully!")
+        if st.session_state.pop("student_invitation_failed", False):
+            st.warning("Student added, but the invitation email could not be sent.")
 live_student_add_search(teaching_id, teacher_id)
 with add_meeting_col.expander("Add a class meeting"):
 

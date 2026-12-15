@@ -1,3 +1,4 @@
+from contextlib import closing #Explicitly close database connections to prevent file locks during testing.
 import sqlite3
 import datetime
 import hashlib
@@ -6,7 +7,7 @@ from src import database as db
 def get_account(email: str):
     query = "SELECT * FROM accounts WHERE email = ?"
     try:
-        with db.get_connection() as conn:
+        with closing(db.get_connection()) as conn, conn:
             row = conn.execute(query, (email,)).fetchone()
             return row
     except sqlite3.Error as e:
@@ -21,7 +22,7 @@ def make_account(email, pass_hash, first_name, last_name):
                          THEN 'TEACHER' ELSE 'STUDENT' END
     """
     try:
-        with db.get_connection() as conn:
+        with closing(db.get_connection()) as conn, conn:
             cursor = conn.execute(query, (email, pass_hash))
             account_id = cursor.lastrowid
             role = conn.execute(
@@ -55,7 +56,7 @@ def create_session(userID, token, expires):
     """
 
     try:
-        with db.get_connection() as conn:
+        with closing(db.get_connection()) as conn, conn:
             conn.execute(
                 cleanup_query,
                 (datetime.datetime.now(datetime.timezone.utc).isoformat(),)
@@ -73,7 +74,7 @@ def create_session(userID, token, expires):
 def delete_session(token):
     query = "DELETE FROM sessions WHERE token_hash = ?"
     try:
-        with db.get_connection() as conn:
+        with closing(db.get_connection()) as conn, conn:
             cursor = conn.execute(query, (_hash_token(token),))
             return cursor.rowcount
     except sqlite3.Error as e:
@@ -83,7 +84,7 @@ def delete_session(token):
 def get_user_by_session(token_hash, curr_time):
     query = "SELECT u.id, u.email FROM sessions s JOIN accounts u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?"
     try:
-        with db.get_connection() as conn:
+        with closing(db.get_connection()) as conn, conn:
             row = conn.execute(query, (_hash_token(token_hash), curr_time)).fetchone()
             # print("Get User by Session:" + str(row))
             return row
@@ -95,7 +96,7 @@ def get_user_role(user_id):
     query = "SELECT role FROM accounts WHERE id = ?"
 
     try:
-        with db.get_connection() as conn:
+        with closing(db.get_connection()) as conn, conn:
             row = conn.execute(query, (user_id,))
             account = row.fetchone()
             return account["role"] if account else None

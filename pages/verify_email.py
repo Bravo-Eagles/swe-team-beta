@@ -5,11 +5,13 @@ from api.verification_api import (
     request_verification_code,
     verify_email,
 )
-from src.passwords import current_user
+from src.passwords import current_user, logout
 from src.style import brand_header, setup_page
 
 setup_page("Verify Email | CheckIn", hide_sidebar=True)
-
+# Complete logout if it is already in progress.
+if st.session_state.get("logging_out"):
+    logout()
 user = current_user()
 
 if user is None:
@@ -22,6 +24,9 @@ _, center, _ = st.columns([1, 2, 1])
 with center:
     brand_header("Verify your email")
 
+    # Allow users to log out before verifying their email.
+    if st.button("Log out"):
+        logout()
     if is_email_verified(account_id):
         st.success("Your email is verified.")
 

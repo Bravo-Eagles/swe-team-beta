@@ -143,8 +143,19 @@ def join_class(account_id, code, first_name=None, last_name=None):
 
 
 def has_student_record(account_id):
-    """Whether this login already has a student record (so joining needs no name)."""
+    """Check for a linked record or a matching verified email."""
     with closing(db.get_connection()) as conn:
         return conn.execute(
-            "SELECT 1 FROM student WHERE account_id = ?", (account_id,)
+            """
+            SELECT 1
+            FROM student s
+            JOIN accounts a ON a.id = ?
+            WHERE s.account_id = a.id
+               OR (
+                   a.email_verified = 1
+                   AND s.email = a.email COLLATE NOCASE
+                   AND s.account_id IS NULL
+               )
+            """,
+            (account_id,),
         ).fetchone() is not None

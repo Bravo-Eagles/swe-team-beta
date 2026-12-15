@@ -1,4 +1,5 @@
 import streamlit as st
+from api.password_reset_api import (request_password_reset,reset_password)
 from api.auth_api import get_user_role
 from src.database import get_text_size, get_connection, update_text_size as save_text_size
 from src.passwords import require_login
@@ -114,6 +115,65 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+# Account security settings
+st.divider()
+st.header("Account Security")
+
+with st.expander("Change Password"):
+    st.write(
+        "To change your password, verify your identity "
+        "using a code sent to your email."
+    )
+
+    st.write(f"Email: {user['email']}")
+
+    if st.button("Send password verification code"):
+        try:
+            request_password_reset(user["email"])
+        except Exception:
+            st.error("Unable to send code. Please try again later.")
+        else:
+            st.info(
+                "If eligible, a code will be sent to your email. "
+                "Please wait 60 seconds between requests."
+            )
+
+    with st.form("change_password_form"):
+        code = st.text_input(
+            "Verification code",
+            max_chars=6
+        )
+
+        new_password = st.text_input(
+            "New password",
+            type="password"
+        )
+
+        confirm_password = st.text_input(
+            "Confirm new password",
+            type="password"
+        )
+
+        submitted = st.form_submit_button(
+            "Change Password",
+            type="primary"
+        )
+
+    if submitted:
+        if new_password != confirm_password:
+            st.error("Passwords do not match.")
+        else:
+            success, message = reset_password(
+                user["email"], code, new_password
+            )
+
+            if success:
+                st.session_state.pop("user", None)
+                st.session_state.pop("session_token", None)
+                st.session_state["password_changed"] = True
+                st.switch_page("./pages/login.py")
+            else:
+                st.error(message)
 
 if (admin_status):
     st.divider()

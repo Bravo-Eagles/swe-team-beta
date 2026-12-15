@@ -6,7 +6,7 @@ import extra_streamlit_components as stx
 import streamlit as st
 from sqlite3 import Error, IntegrityError
 from api import auth_api
-from src.database import get_connection 
+from src.database import get_connection
 
 COOKIE = "session_token"
 LOGIN_PAGE = "./pages/login.py"
@@ -66,47 +66,68 @@ def login_user(email: str, password: str):
     cookies.set(COOKIE, token, expires_at=expires, key="set_cookie")
 
     st.session_state["user"] = {"id": user_id, "email": email.strip().lower()}
+    st.session_state["session_token"] = token
     time.sleep(0.5) #Need a hard sleep to bypass weird cookie management ik its gross
     return True
 
 def current_user():
     """Return the logged in user or None"""
-    if st.session_state.get("user"):
-        return st.session_state["user"]
 
-    token = st.context.cookies.get(COOKIE)
+    token = (
+        st.session_state.get("session_token")
+        or st.context.cookies.get(COOKIE)
+    )
+
     if token:
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(
+            datetime.timezone.utc
+        ).isoformat()
+
         user = auth_api.get_user_by_session(token, now)
+
         if user:
-            st.session_state["user"] = {"id": user["id"], "email": user["email"]}
+            st.session_state["session_token"] = token
+            st.session_state["user"] = {
+                "id": user["id"],
+                "email": user["email"]
+            }
+
             return st.session_state["user"]
-        return None
+
+    st.session_state.pop("user", None)
+    st.session_state.pop("session_token", None)
+
     return None
 
 def require_login():
     """Call at the top of every protected page."""
     user = current_user()
+
     if user is None:
         print("No User in require_Login()")
-        conn = get_connection() 
-        if (
-            conn.execute(
-                """
-                SELECT id FROM accounts;
-                """
-            ).fetchall() == []):
+        conn = get_connection()
+        if conn.execute("SELECT id FROM accounts").fetchall() == []:
+            conn.close()
             st.switch_page(SIGNUP_PAGE)
-        st.switch_page(LOGIN_PAGE)   # stops the script and navigates
-    return user
 
+        conn.close()
+        st.switch_page(LOGIN_PAGE)
+
+    # Require email verification before accessing protected pages.
+    from api.verification_api import is_email_verified
+
+    if not is_email_verified(user["id"]):
+        st.switch_page("./pages/verify_email.py")
+
+    return user
 def logout():
     cookies = stx.CookieManager(key="cookie_mgr")
     if not st.session_state.get("logging_out"):
-        token = st.context.cookies.get(COOKIE)
+        token = (st.session_state.get("session_token") or st.context.cookies.get(COOKIE))
         if token:
             auth_api.delete_session(token)
         st.session_state.pop("user", None)
+        st.session_state.pop("session_token", None)
         cookies.delete(COOKIE, key="del_cookie")
         st.session_state["logging_out"] = True
         st.stop()   # let the component render and trigger its own rerun
