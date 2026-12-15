@@ -66,6 +66,7 @@ def login_user(email: str, password: str):
     cookies.set(COOKIE, token, expires_at=expires, key="set_cookie")
 
     st.session_state["user"] = {"id": user_id, "email": email.strip().lower()}
+    print(f"[{user_id}] User logged in")
     time.sleep(0.5) #Need a hard sleep to bypass weird cookie management ik its gross
     return True
 
@@ -91,11 +92,11 @@ def require_login():
         print("No User in require_Login()")
         conn = get_connection() 
         if (
-            conn.execute(
-                """
-                SELECT id FROM accounts;
-                """
-            ).fetchall() == []):
+        conn.execute(
+            """
+            SELECT id FROM accounts;
+            """
+        ).fetchall() == []):
             st.switch_page(SIGNUP_PAGE)
         st.switch_page(LOGIN_PAGE)   # stops the script and navigates
     return user
@@ -106,8 +107,14 @@ def logout():
         token = st.context.cookies.get(COOKIE)
         if token:
             auth_api.delete_session(token)
-        st.session_state.pop("user", None)
-        cookies.delete(COOKIE, key="del_cookie")
+        try:
+            cookies.delete(COOKIE, key="del_cookie")
+        except KeyError:
+            print(f"[{st.session_state["user"]["id"]}] User logged out")
+        except Exception as e:
+            print(f"A fatal error has occured during logout.\n{e}")
+        
+        st.session_state.pop("user", None) 
         st.session_state["logging_out"] = True
         st.stop()   # let the component render and trigger its own rerun
     st.session_state.pop("logging_out", None)
