@@ -1,46 +1,29 @@
-# swe-team-beta Project
-Add a read me one day
+# CheckIn - Student Attendance Tracker
 
-# How to use UV
-UV is a python package manager that makes it much simpler to manage required packages and ensure you are working in a virtual environment.
-You can insall UV from https://docs.astral.sh/uv/#installation
-or running
-`curl -LsSf https://astral.sh/uv/install.sh | sh`
-On Mac/Linux
-`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+## Project Overview
 
-Once UV is installed, run the Streamlit app with
-`uv run streamlit run main.py`
+The CheckIn is a web application built with Python and Streamlit to help professors manage student attendance and monitor classroom participation.
 
-The **Attendance Data Editor** page lets you select a class offering and meeting,
-then mark enrolled students present or absent and update their check-in times.
-You can add a meeting date from the editor when one is not already scheduled.
-Classes, teaching assignments, and student enrollments must be set up separately.
+The application provides tools for tracking attendance, managing class meetings, viewing student attendance history, and collecting student feedback through exit slips.
 
-## AI summaries (issue #75)
+## Features
 
-Students use **Exit Slip** to select an enrolled class meeting and submit a
-response. Responses are saved in SQLite and a repeat submission updates the
-student's response for that meeting.
+- **Student Dashboard:** Students can view their enrolled classes and attendance history.
+- **Attendance Management:** Professors can mark students present or absent and update check-in times.
+- **Attendance Data Editor:** Select class offerings and meetings, manage attendance records, and add meeting dates.
+- **Exit Slips:** Students can submit responses to questions associated with class meetings.
+- **AI-Powered Summaries:** Professors can generate AI summaries of student exit slip responses to identify learning themes, areas of confusion, and suggested follow-up.
+- **Class Management:** Manage classes, teaching assignments, and student enrollments.
 
-Teachers open **Professor Dashboard → View Class → Scheduled Sessions**, select
-a meeting, and click **Generate AI summary**. Opening the page, changing meetings,
-and submitting exit slips never trigger an AI request. The last requested summary
-stays in the teacher's browser session; changed submissions are flagged until the
-teacher requests another summary. Only the teacher assigned to the meeting can
-read its responses. Students cannot view other students' submissions.
+## Technologies Used
 
-Set `AI_API_KEY` in the server environment before starting Streamlit. Optionally
-set `AI_API_URL` to an OpenAI-compatible Responses API base URL (default:
-`https://rocky.cs.kent.edu/v1`). The existing `AIRequest` integration selects the
-first model returned by that server. Never commit API keys. Provider/key settings
-management is tracked separately in issue #74.
+- Python
+- Streamlit
+- SQLite
+- UV (Python package and project manager)
+- AI API integration
 
-Only questions and response text are sent for summarization. Account IDs,
-student profile names, and timestamps are not added to the prompt (response text
-may itself contain personal information). The AI summary covers learning themes, confusion,
-and suggested follow-up. Requests time out and errors can be retried manually;
-no real student submissions are sent during automated tests.
+## Installation and Setup
 
 You can add required packages with 
 `uv add (Package)`
@@ -82,3 +65,92 @@ Never commit .env or share SMTP credentials.
 Automated tests mock email delivery and do not require SMTP credentials.
 
 A dedicated application email account is recommended for deployment.
+### 1. Install UV
+
+UV is a Python package manager that simplifies dependency management and virtual environments.
+
+Installation instructions are available at [UV Installation](https://docs.astral.sh/uv/#installation).
+
+**Mac/Linux:**
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+### 2. Run the Application
+
+Once UV is installed, navigate to the project directory and run:
+
+```bash
+uv run streamlit run main.py
+```
+
+This starts the Streamlit application.
+
+### 3. Add Dependencies
+
+To add additional Python packages, run:
+
+```bash
+uv add package-name
+```
+
+Replace `package-name` with the package you want to install.
+
+## AI Summaries Configuration
+
+The AI summary feature allows professors to generate summaries of student exit slip responses.
+
+### Student Usage
+
+1. Students open the **Exit Slip** page.
+2. Select an enrolled class meeting.
+3. Submit a response to the meeting's question.
+4. Responses are saved in SQLite. A repeat submission updates the student's response for that meeting.
+
+### Professor Usage
+
+1. Professors navigate to **Professor Dashboard → View Class → Scheduled Sessions**.
+2. Select a class meeting.
+3. Click **Generate AI summary** to request a summary.
+
+Opening the page, changing meetings, and submitting exit slips do not automatically trigger AI requests. Updated submissions are flagged until the professor manually requests another summary.
+
+Only the teacher assigned to a meeting can read its responses. Students cannot view other students' submissions.
+
+### API Configuration
+
+Set `AI_API_KEY` in the server environment before starting Streamlit.
+
+Optionally, set `AI_API_URL` to an OpenAI-compatible Responses API base URL.
+
+The default URL is:
+
+```text
+https://rocky.cs.kent.edu/v1
+```
+
+The existing `AIRequest` integration selects the first model returned by the server.
+
+**Important:** Never commit API keys or other sensitive credentials to the repository. Provider and key settings management is tracked separately in issue #74.
+
+Only questions and response text are sent for summarization. Account IDs, student profile names, and timestamps are not added to the prompt, although response text may itself contain personal information.
+
+AI summaries cover:
+- Learning themes
+- Areas of confusion
+- Suggested follow-up
+
+Requests can time out, and errors can be retried manually. Automated tests do not send real student submissions.
+
+## Project Information
+
+This project was developed as part of a Software Engineering course project.
+
+Repository: [swe-team-beta](https://github.com/Bravo-Eagles/swe-team-beta)
