@@ -4,6 +4,7 @@
 
 import streamlit as st
 import matplotlib.pyplot as plt
+from api.auth_api import get_user_role
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from api.attendance_api import finalize_meeting_attendance
@@ -15,7 +16,7 @@ from src.style import setup_page
 
 CLASS_TIMEZONE = ZoneInfo("America/New_York")
 # Page configuration
-setup_page("Attendance Graphs", layout="wide", gradient=False)  
+setup_page("Attendance Graphs", layout="wide", gradient=False)
 st.set_page_config(
     page_icon="📊",
 )
@@ -31,25 +32,6 @@ days = [
     "Saturday"
 ]
 
-
-# Retrieve account role
-def get_account_role(account_id):
-    """Retrieve the role linked to the logged-in account."""
-
-    with db.get_connection() as conn:
-        account = conn.execute(
-            """
-            SELECT role
-            FROM accounts
-            WHERE id = ?
-            """,
-            (account_id,)
-        ).fetchone()
-
-    if account is None or not account["role"]:
-        return None
-
-    return account["role"].upper()
 
 
 # Retrieve student information
@@ -184,6 +166,7 @@ def get_enrolled_classes(student_id):
             JOIN teaching t ON e.teaching_id = t.id
             JOIN class c ON t.class_id = c.id
             WHERE e.student_id = ?
+                AND e.removed_at IS NULL
             ORDER BY t.year DESC, t.semester
             """,
             (student_id,)
@@ -219,6 +202,7 @@ AND datetime(
                 AND a.student_id = e.student_id
                 AND a.is_deleted = 0
             WHERE e.student_id = ?
+                AND e.removed_at IS NULL
             GROUP BY t.id
             ORDER BY t.year, t.semester
             """,
@@ -368,7 +352,7 @@ def get_all_student_weekday_attendance(teacher_id, teaching_id):
 
 
 # Retrieve logged-in account role
-role = get_account_role(user["id"])
+role = get_user_role(user["id"])
 
 if role is None:
     st.warning("No account role was found.")

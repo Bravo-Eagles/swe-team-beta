@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from api.auth_api import get_user_role
+from api.auth_api import can_join_class
 from api.roster_api import find_join_class, has_student_record, join_class
 from src.passwords import current_user
 from src.style import brand_header, setup_page
@@ -44,7 +44,7 @@ with center:
             st.switch_page("./pages/login.py")
         st.stop()
 
-    if get_user_role(user["id"]) != "STUDENT":
+    if not can_join_class(user["id"]):
         st.warning("Only student accounts can join a class with an invite link.")
         st.stop()
 

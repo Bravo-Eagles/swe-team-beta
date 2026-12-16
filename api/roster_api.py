@@ -8,7 +8,7 @@ import secrets
 from contextlib import closing
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
+from api.auth_api import can_join_class
 from src import database as db
 
 CLASS_TIMEZONE = ZoneInfo("America/New_York")
@@ -95,6 +95,8 @@ def join_class(account_id, code, first_name=None, last_name=None):
     if found is None:
         return None
     with closing(db.get_connection()) as conn, conn:
+        if not can_join_class(account_id):
+            raise ValueError("Only eligible student accounts can join a class.")
         student = conn.execute(
             "SELECT id FROM student WHERE account_id = ?", (account_id,)
         ).fetchone()
