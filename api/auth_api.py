@@ -4,6 +4,8 @@ import datetime
 import hashlib
 from src import database as db
 
+
+
 def get_account(email: str):
     query = "SELECT * FROM accounts WHERE email = ?"
     try:
@@ -32,6 +34,13 @@ def make_account(email, pass_hash, first_name, last_name):
                 conn.execute(
                     """INSERT INTO teacher (first_name, last_name, account_id)
                        VALUES (?, ?, ?)""",
+                    (first_name, last_name, account_id),
+                )
+            elif role == "STUDENT":
+                conn.execute(
+                    """INSERT INTO student
+                       (first_name, last_name, account_id, active)
+                       VALUES (?, ?, ?, 1)""",
                     (first_name, last_name, account_id),
                 )
             return account_id
@@ -92,15 +101,69 @@ def get_user_by_session(token_hash, curr_time):
             print(f"An Error Occurred: {e}")
             return None
 def get_user_role(user_id):
-    """Get the role assigned to a user in the database."""
-    query = "SELECT role FROM accounts WHERE id = ?"
+    """Validate the account role against its linked records."""
+    query = """
+        SELECT a.role,
+            (SELECT COUNT(*) FROM teacher
+            WHERE account_id = a.id) AS teacher_count,
+            (SELECT COUNT(*) FROM student
+            WHERE account_id = a.id) AS student_count
+        FROM accounts a
+        WHERE a.id = ?
+    """
 
     try:
         with closing(db.get_connection()) as conn, conn:
-            row = conn.execute(query, (user_id,))
-            account = row.fetchone()
-            return account["role"] if account else None
 
+
+            account = conn.execute(query, (user_id,)).fetchone()
+
+
+            if account is None:
+                return None
+
+            if (
+                account["role"] == "TEACHER"
+                and account["teacher_count"] == 1
+                and account["student_count"] == 0
+            ):
+                return "TEACHER"
+
+            if (
+                account["role"] == "STUDENT"
+                and account["student_count"] == 1
+                and account["teacher_count"] == 0
+            ):
+                return "STUDENT"
+
+            return None
     except sqlite3.Error as e:
         print(f"Error retrieving role: {e}")
         return None
+
+def can_join_class(user_id):
+    """Check whether an account is eligible to join a class."""
+    query = """
+        SELECT a.role,
+            (SELECT COUNT(*) FROM teacher
+             WHERE account_id = a.id) AS teacher_count,
+            (SELECT COUNT(*) FROM student
+             WHERE account_id = a.id) AS student_count
+        FROM accounts a
+        WHERE a.id = ?
+    """
+
+    try:
+        with closing(db.get_connection()) as conn, conn:
+            account = conn.execute(query, (user_id,)).fetchone()
+
+            return (
+                account is not None
+                and account["role"] == "STUDENT"
+                and account["teacher_count"] == 0
+                and account["student_count"] <= 1
+            )
+
+    except sqlite3.Error as e:
+        print(f"Error checking join permission: {e}")
+        return False

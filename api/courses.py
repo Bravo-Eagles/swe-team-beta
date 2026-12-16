@@ -4,7 +4,7 @@ from contextlib import closing
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from src import database as db
-
+from contextlib import closing
 def create_class(class_name, course_ID):
     #Create a class
     query = "INSERT INTO class (name, course_id) VALUES (?, ?);"
@@ -68,8 +68,8 @@ def get_teacher_id(account_id):
     """Fetches a Teacher ID based on account ID"""
     query = "SELECT id FROM teacher WHERE account_id = ?"
     try:
-  # Explicitly close the connection to prevent database file locks.
-        with closing(db.get_connection()) as conn, conn:
+        with closing(db.get_connection()) as conn:
+
             row = conn.execute(query, (account_id,)).fetchone()
             return row["id"] if row else None
     except sqlite3.Error as e:
