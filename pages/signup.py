@@ -46,15 +46,16 @@
 
 
 #=============================================================================================
+import re
 import streamlit
 from src.database import get_connection
 from src.passwords import signup_user_account
 from api.auth_api import get_account
-from api.roster_api import enrolled_classes, join_class
+from api.roster_api import enrolled_classes
 from src.style import setup_page, brand_header
 
 setup_page("Sign Up | CheckIn", hide_sidebar=True)
-conn = get_connection() 
+conn = get_connection()
 
 _, center, _ = streamlit.columns([1, 2, 1])
 
@@ -72,6 +73,8 @@ with center:
     if submitted:
         if not first_name.strip() or not last_name.strip():
             streamlit.error("Please enter your first and last name.")
+        elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", user_email.strip()):
+            streamlit.error("Please enter a valid email address.")
         elif reg_password != conf_password:
             streamlit.error("Passwords do not match.")
         elif signup_user_account(user_email, reg_password, first_name, last_name):
@@ -88,16 +91,16 @@ with center:
                     (user_email.strip().lower(),)
                 )
                 conn.commit()
-            streamlit.success("Account created. You can log in now.")
+            streamlit.success("Account created. Log in to verify your email.")
             account = get_account(user_email.strip().lower())
             if account["role"] == "STUDENT":
                 # Came from a class invite link? Join that class now.
-                join_code = streamlit.session_state.pop("pending_join_code", None)
+                join_code = streamlit.session_state.get("pending_join_code")
                 if join_code:
-                    try:
-                        join_class(account["id"], join_code, first_name, last_name)
-                    except ValueError as e:
-                        streamlit.error(str(e))
+                    streamlit.info(
+                        "Verify your email before joining your class."
+                    )
+
                 classes = enrolled_classes(account["id"])
                 if classes:
                     streamlit.info("You're enrolled in: " + ", ".join(classes))

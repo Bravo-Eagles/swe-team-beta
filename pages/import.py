@@ -1,7 +1,8 @@
-﻿import streamlit, pandas
+﻿import re
+import streamlit, pandas
 from datetime import time, datetime, timedelta, date
 from api import attendance_api
-from src.passwords import require_login
+from src.passwords import require_role
 from src.sidebar import sidebar
 from src.database import get_connection
 from src.style import setup_page
@@ -10,7 +11,7 @@ from src.style import setup_page
 setup_page("Import Attendance", layout="wide", gradient=False)
 
 #require Login
-require_login()
+user = require_role(["TEACHER"])
 sidebar()
 
 ### Notes & other information
@@ -584,6 +585,43 @@ elif bitwiseFlag & (1 << 16): # Stage 2 - Figure out formatting
 
     nameFormat = streamlit.text_input("Name formating")
     streamlit.write("{f} - first name, {m} - middle name, {l} - last name")
+    # Select the spreadsheet column containing student emails.
+    email_column = streamlit.selectbox(
+        "Student email column",
+        options=[None] + list(modSpreadsheet.columns),
+        format_func=lambda column: (
+            "Select email column" if column is None
+            else f"Column {column}"
+        ),
+        key="import_email_column",
+    )
+
+    if email_column is None:
+        streamlit.info("Select the column containing student email addresses.")
+        bitwiseFlag &= ~(1 << 17)
+    else:
+        invalid_rows = []
+
+        for row_number, value in enumerate(
+            modSpreadsheet[email_column], start=1
+        ):
+            email = str(value).strip().lower()
+
+            if (
+                pandas.isna(value)
+                or len(email) > 255
+                or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
+            ):
+                invalid_rows.append(row_number)
+
+        if invalid_rows:
+            streamlit.error(
+                f"Missing or invalid email addresses in data rows: "
+                f"{', '.join(map(str, invalid_rows))}"
+            )
+            bitwiseFlag &= ~(1 << 17)
+        else:
+            streamlit.success("All student email addresses are valid.")
     dateFormat = streamlit.text_input(
         "Date formatting",
         key="import_date_format",
@@ -1140,50 +1178,44 @@ elif bitwiseFlag & (1 << 21): # Stage 3 - Put the stuff in the database
                             else:
                                 first_name = f"{first_name} {tmp}"
                         elif thing == 1:
-                            if middle_name is None:
-                                middle_name = tmp
-                            else:
-                                middle_name = f"{middle_name} {tmp}"
-                        elif thing == 2:
-                            if last_name is None:
-                                last_name = tmp
-                            else:
-                                last_name = f"{last_name} {tmp}"
-                        name = name.replace(tmp, "", 1)
-                    else:
-                        name = name.replace(thing, "", 1)
-                if first_name is None or last_name is None:
-                    formatSkipper = f"Error: For a student to exist in the database they must have both a first and last name. One is missing or malformed. Please try again.  \nFirst: {first_name}  \nLast:{last_name}"
-                    raise Exception("First and Last name are required")
-                if middle_name is None:
-                    student_id = conn.execute(
-                        """
-                        SELECT ID FROM student
-                        WHERE first_name = ? AND last_name = ?
-                        """,
-                        (first_name, last_name)
-                    )
-                else:
-                    student_id = conn.execute(
-                        """
-                        SELECT ID FROM student
-                        WHERE first_name = ? AND middle_name = ? AND last_name = ?
-                        """,
-                        (first_name, middle_name, last_name)
-                    )
+            # Identify students by email instead of name.
+                                email_column = streamlit.session_state.import_email_column
+                                email = str(entry[email_column]).strip().lower()
 
-                student_id = student_id.fetchone()
-                if student_id is None:
-                    student_id = conn.execute(
-                             """
-                             INSERT INTO student (first_name, middle_name, last_name, active)
-                             VALUES (?, ?, ?, ?)
-                             """,
-                             (first_name, middle_name, last_name, 0)
-                    )
-                    student_id = student_id.lastrowid
-                else:
-                    student_id = student_id["id"]
+                                if (
+                                    len(email) > 255
+                                    or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
+                                ):
+                                    raise ValueError(
+                                        f"Invalid student email in row {processed_rows}."
+                                    )
+
+                                matches = conn.execute(
+                                    """
+                                    SELECT s.id FROM student s
+                                    LEFT JOIN accounts a ON a.id = s.account_id
+                                    WHERE s.email = ? COLLATE NOCASE
+                                    OR a.email = ? COLLATE NOCASE
+                                    """,
+                                    (email, email),
+                                ).fetchall()
+
+                                if len(matches) > 1:
+                                    raise ValueError(
+                                        f"Conflicting student records for {email}."
+                                    )
+
+                                if matches:
+                                    student_id = matches[0]["id"]
+                                else:
+                                    student_id = conn.execute(
+                                        """
+                                        INSERT INTO student
+                                            (first_name, middle_name, last_name, email, active)
+                                        VALUES (?, ?, ?, ?, 0)
+                                        """,
+                                        (first_name, middle_name, last_name, email),
+                                    ).lastrowid
                 # Enrolls the student if not already enrolled
                 enrollment_status = conn.execute(
                     """

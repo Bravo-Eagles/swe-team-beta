@@ -1,4 +1,5 @@
 import streamlit
+from api.verification_api import is_email_verified
 from src.passwords import handle_login, current_user, login_user
 from src.style import load_favicon
 
@@ -7,6 +8,9 @@ HOME_PAGE = "./main.py"
 
 
 def redirect_after_login():
+    user = current_user()
+    if user and not is_email_verified(user["id"]):
+        streamlit.switch_page("./pages/verify_email.py")
     scheduled_id = streamlit.session_state.pop("pending_checkin_id", None)
 
     if scheduled_id:
@@ -161,7 +165,11 @@ with center:
         """,
         unsafe_allow_html=True,
     )
-
+    if streamlit.session_state.pop("password_changed", False):
+        streamlit.success(
+            "Password changed successfully. "
+            "Please log in with your new password."
+        )
     with streamlit.form("login_form", border=False):
         email = streamlit.text_input(label="Email")
         password = streamlit.text_input(label="Password", type="password")
@@ -176,15 +184,19 @@ with center:
         else:
             streamlit.error("Invalid email or password.")
 
+    streamlit.page_link(
+        "./pages/reset_password.py",
+        label="Forgot password?"
+    )
     streamlit.page_link("./pages/signup.py", label="Create your account")
 
     # Helper instruction to press R for theme switching
     streamlit.markdown(
         f"""
         <p style="
-            text-align: center; 
-            color: {subtitle_color}; 
-            font-size: 0.8rem; 
+            text-align: center;
+            color: {subtitle_color};
+            font-size: 0.8rem;
             margin-top: 1rem;
             opacity: 0.85;
         ">

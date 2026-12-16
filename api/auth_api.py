@@ -1,8 +1,9 @@
+from contextlib import closing #Explicitly close database connections to prevent file locks during testing.
 import sqlite3
 import datetime
 import hashlib
 from src import database as db
-from contextlib import closing #explicitly closes connection
+
 
 
 def get_account(email: str):
@@ -113,7 +114,10 @@ def get_user_role(user_id):
 
     try:
         with closing(db.get_connection()) as conn, conn:
+
+
             account = conn.execute(query, (user_id,)).fetchone()
+
 
             if account is None:
                 return None

@@ -1,4 +1,6 @@
 import sqlite3
+import re
+from contextlib import closing
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from src import database as db
@@ -67,6 +69,7 @@ def get_teacher_id(account_id):
     query = "SELECT id FROM teacher WHERE account_id = ?"
     try:
         with closing(db.get_connection()) as conn:
+
             row = conn.execute(query, (account_id,)).fetchone()
             return row["id"] if row else None
     except sqlite3.Error as e:
@@ -216,14 +219,21 @@ def add_students_to_section(teaching_id, student_ids):
     return added
 
 def create_and_enroll_student(
-    teaching_id, teacher_id, first_name, middle_name, last_name
+    teaching_id, teacher_id, first_name, middle_name, last_name, email=None
 ):
     """Create or find a student and enroll them in a class."""
 
     first_name = first_name.strip()
     middle_name = (middle_name or "").strip() or None
     last_name = last_name.strip()
+    # Normalize and validate the student's email address.
+    email = (email or "").strip().lower()
 
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("Please enter a valid student email address.")
+
+    if len(email) > 255:
+        raise ValueError("Email address is too long.")
     if not first_name or not last_name:
         raise ValueError("First and last names are required.")
 
@@ -249,19 +259,19 @@ def create_and_enroll_student(
         if section is None:
             raise ValueError("You do not teach this class.")
 
-        # Check for an existing student.
+          # Find an existing student by roster email or linked account email.
         matches = conn.execute(
             """
-            SELECT id FROM student
-            WHERE first_name = ? COLLATE NOCASE
-              AND last_name = ? COLLATE NOCASE
-              AND COALESCE(middle_name, '') = ? COLLATE NOCASE
+            SELECT s.id FROM student s
+            LEFT JOIN accounts a ON a.id = s.account_id
+            WHERE s.email = ? COLLATE NOCASE
+               OR a.email = ? COLLATE NOCASE
             """,
-            (first_name, last_name, middle_name or ""),
+            (email, email),
         ).fetchall()
 
         if len(matches) > 1:
-            raise ValueError("Multiple students match this name.")
+            raise ValueError("Multiple student records match this email.")
 
         if matches:
             student_id = matches[0]["id"]
@@ -269,10 +279,10 @@ def create_and_enroll_student(
             student_id = conn.execute(
                 """
                 INSERT INTO student
-                    (first_name, middle_name, last_name, active)
+                    (first_name, last_name, email, active)
                 VALUES (?, ?, ?, 0)
                 """,
-                (first_name, middle_name, last_name),
+                (first_name, last_name, email),
             ).lastrowid
 
         # Enroll the student with the current timestamp. Removes unenrolled at entry

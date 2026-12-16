@@ -23,9 +23,9 @@ class ExitSlipTests(unittest.TestCase):
         database.init_db()
         with closing(database.get_connection()) as conn, conn:
             conn.executescript("""
-                INSERT INTO accounts (id, email, password_hash) VALUES
-                    (1, 'teacher@test', 'x'), (2, 'student@test', 'x'),
-                    (3, 'other@test', 'x');
+                INSERT INTO accounts (id, email, password_hash, email_verified) VALUES
+                    (1, 'teacher@test', 'x', 1), (2, 'student@test', 'x', 1),
+                    (3, 'other@test', 'x', 1);
                 INSERT INTO teacher (id, first_name, last_name, account_id) VALUES
                     (10, 'T', 'One', 1), (11, 'T', 'Two', 3);
                 INSERT INTO student (id, first_name, last_name, account_id, active)

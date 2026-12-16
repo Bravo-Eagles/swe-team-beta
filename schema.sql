@@ -8,7 +8,38 @@ CREATE TABLE IF NOT EXISTS accounts(
     user_name VARCHAR(255) UNIQUE,
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(255) NOT NULL DEFAULT('STUDENT')
+    role VARCHAR(255) NOT NULL DEFAULT('STUDENT'),
+    email_verified BOOLEAN NOT NULL DEFAULT 0
+        CHECK (email_verified IN (0, 1))
+);
+
+-- Email verification codes
+CREATE TABLE IF NOT EXISTS email_verification (
+    account_id INTEGER PRIMARY KEY
+        REFERENCES accounts(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS password_reset (
+    account_id INTEGER PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (account_id)
+        REFERENCES accounts(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS student_activation (
+    student_id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL COLLATE NOCASE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY (student_id)
+        REFERENCES student(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS admin(
@@ -38,6 +69,7 @@ CREATE TABLE IF NOT EXISTS student(
     first_name VARCHAR(70) NOT NULL,
     middle_name VARCHAR(70),
     last_name VARCHAR(70) NOT NULL,
+    email VARCHAR(255) COLLATE NOCASE UNIQUE,
     account_id INTEGER REFERENCES accounts(id),
     active TINYINT NOT NULL DEFAULT 0
     CHECK (active = 0 OR account_id IS NOT NULL)

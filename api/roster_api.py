@@ -96,7 +96,19 @@ def join_class(account_id, code, first_name=None, last_name=None):
         return None
     with closing(db.get_connection()) as conn, conn:
         if not can_join_class(account_id):
-            raise ValueError("Only eligible student accounts can join a class.")
+            raise ValueError(
+                "Only eligible student accounts can join a class."
+            )
+
+        account = conn.execute(
+            "SELECT email, email_verified FROM accounts WHERE id = ?",
+            (account_id,),
+        ).fetchone()
+
+        if account is None or not account["email_verified"]:
+            raise ValueError(
+                "You must verify your email before joining a class."
+            )
         student = conn.execute(
             "SELECT id FROM student WHERE account_id = ?", (account_id,)
         ).fetchone()
@@ -133,10 +145,20 @@ def join_class(account_id, code, first_name=None, last_name=None):
         )
     return found
 
-
 def has_student_record(account_id):
-    """Whether this login already has a student record (so joining needs no name)."""
+    """Check for a linked record or a matching verified email."""
     with closing(db.get_connection()) as conn:
         return conn.execute(
-            "SELECT 1 FROM student WHERE account_id = ?", (account_id,)
+            """
+            SELECT 1
+            FROM student s
+            JOIN accounts a ON a.id = ?
+            WHERE s.account_id = a.id
+               OR (
+                   a.email_verified = 1
+                   AND s.email = a.email COLLATE NOCASE
+                   AND s.account_id IS NULL
+               )
+            """,
+            (account_id,),
         ).fetchone() is not None

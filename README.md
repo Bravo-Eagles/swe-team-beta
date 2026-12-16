@@ -25,6 +25,46 @@ The application provides tools for tracking attendance, managing class meetings,
 
 ## Installation and Setup
 
+You can add required packages with 
+`uv add (Package)`
+
+Email Verification and Password Reset Setup
+
+Email verification and password resets require SMTP configuration.
+
+Local Setup
+
+Enable two-step verification on your Gmail account.
+
+Generate a Google App Password.
+
+Copy .env.example to .env.
+
+Replace the placeholder email address and app password with your own credentials.
+
+Restart the application.
+
+Security Features
+
+Email verification is required before students can join a class.
+
+Verification and password reset codes expire after 10 minutes.
+
+Codes are stored as hashes in the database.
+
+Resending codes requires a 60-second cooldown.
+
+Each code allows a maximum of five incorrect attempts.
+
+Password resets invalidate existing login sessions.
+
+Important Notes
+
+Never commit .env or share SMTP credentials.
+
+Automated tests mock email delivery and do not require SMTP credentials.
+
+A dedicated application email account is recommended for deployment.
 ### 1. Install UV
 
 UV is a Python package manager that simplifies dependency management and virtual environments.
