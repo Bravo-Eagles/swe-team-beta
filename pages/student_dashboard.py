@@ -5,7 +5,7 @@ from src import database as db
 from datetime import date, datetime, timedelta
 from src.sidebar import sidebar
 from src.style import setup_page
-
+from zoneinfo import ZoneInfo
 
 # Require login
 # Require student permissions
@@ -91,34 +91,71 @@ def get_attendance_history(teaching_id, student_id):
         records = conn.execute(
             """
             SELECT
+                s.id AS scheduled_id,
                 s.date,
                 s.start_time,
                 s.end_time,
                 a.check_in_time,
+                a.attendance_status,
                 e.question,
                 e.answer,
                 e.submitted_at
             FROM scheduled s
+            JOIN enrolled en
+                ON s.teaching_id = en.teaching_id
+                AND en.student_id = ?
             LEFT JOIN attendance a
                 ON s.id = a.scheduled_id
-                AND a.student_id = ?
+                AND a.student_id = en.student_id
+                AND a.is_deleted = 0
             LEFT JOIN exit_slip e
-                ON
-                e.scheduled_id = a.scheduled_id
-                AND e.student_id = ?
+                ON e.scheduled_id = s.id
+                AND e.student_id = en.student_id
             WHERE s.teaching_id = ?
-            ORDER BY s.date DESC
+                AND s.is_cancelled = 0
+                AND en.removed_at IS NULL
+                AND (
+                    en.enrolled_at IS NULL
+                    OR datetime(en.enrolled_at) <=
+                    datetime(s.date || ' ' || s.start_time)
+                )
+            ORDER BY s.date DESC, s.start_time DESC
             """,
-            (student_id, student_id, teaching_id)
+            (student_id, teaching_id)
         ).fetchall()
 
     return records
+def get_meeting_status(record):
+    now = datetime.now(
+        ZoneInfo("America/New_York")
+    ).replace(tzinfo=None)
 
+    start = datetime.fromisoformat(
+        f"{record['date']}T{record['start_time']}"
+    )
+
+    if now < start:
+        return "Upcoming"
+
+    if not record["end_time"]:
+        return "Unknown"
+
+    end = datetime.fromisoformat(
+        f"{record['date']}T{record['end_time']}"
+    )
+
+    if now < end:
+        return "Active"
+
+    return "Completed"
 #Helper to determine filter dates
 def get_filter_date_range(filter_value):
-    now = datetime.now()
-    if filter_value == 1: #Past day
-        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    now = datetime.now(
+        ZoneInfo("America/New_York")
+    ).replace(tzinfo=None)
+
+    if filter_value == 1: #Today
+        start = now.replace( hour=0, minute=0, second=0, microsecond=0)
     elif filter_value == 2: #Past week
         start = (now - timedelta(weeks=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     elif filter_value == 3: #Past month
@@ -181,21 +218,21 @@ if st.session_state["show_class_details"]:
         st.rerun()
 
     st.divider()
-    
+
     st.header("Attendance Summary")
 
     records = get_attendance_history(teaching_id, student["id"])
 
     completed_sessions = [
         record for record in records
-        if record["date"] <= date.today().isoformat()
+        if get_meeting_status(record) == "Completed"
     ]
 
     total_sessions = len(completed_sessions)
 
     attended_sessions = sum(
         1 for record in completed_sessions
-        if record["check_in_time"]
+        if record["attendance_status"] == "Present"
     )
 
     if total_sessions > 0:
@@ -232,12 +269,26 @@ if st.session_state["show_class_details"]:
                     f"**Time:** {record['start_time']} - "
                     f"{record['end_time']}"
                 )
-                if record["date"] > date.today().isoformat():
+
+                status = get_meeting_status(record)
+
+                if status == "Upcoming":
                     st.info("Upcoming session")
-                elif record["check_in_time"]:
-                    st.success("Attendance recorded")
+                elif status == "Active":
+                    st.info("Active session")
+                elif status == "Unknown":
+                    st.warning("Meeting end time unavailable")
                 else:
-                    st.warning("No attendance record")
+                    st.caption("Completed session")
+
+                if status != "Upcoming":
+                    if record["attendance_status"] == "Present":
+                        st.success("Present")
+                    elif record["attendance_status"] == "Absent":
+                        st.error("Absent")
+                    else:
+                        st.warning("Not recorded")
+
 
                 #Show responses to exitslip
                 if record["question"]:
